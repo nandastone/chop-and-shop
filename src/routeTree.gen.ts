@@ -9,23 +9,23 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
-import { Route as ProfileIdRouteImport } from './routes/$profileId'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as ProfileIdRouteImport } from './routes/$profileId'
 import { Route as ProfileIdIndexRouteImport } from './routes/$profileId/index'
-import { Route as ProfileIdStoresRouteImport } from './routes/$profileId/stores'
-import { Route as ProfileIdIngredientsRouteImport } from './routes/$profileId/ingredients'
 import { Route as ProfileIdDishesRouteImport } from './routes/$profileId/dishes'
-import { Route as ProfileIdDishNewRouteImport } from './routes/$profileId/dish.new'
+import { Route as ProfileIdIngredientsRouteImport } from './routes/$profileId/ingredients'
+import { Route as ProfileIdStoresRouteImport } from './routes/$profileId/stores'
 import { Route as ProfileIdDishIdRouteImport } from './routes/$profileId/dish.$id'
+import { Route as ProfileIdDishNewRouteImport } from './routes/$profileId/dish.new'
 
-const ProfileIdRoute = ProfileIdRouteImport.update({
-  id: '/$profileId',
-  path: '/$profileId',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ProfileIdRoute = ProfileIdRouteImport.update({
+  id: '/$profileId',
+  path: '/$profileId',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ProfileIdIndexRoute = ProfileIdIndexRouteImport.update({
@@ -33,9 +33,9 @@ const ProfileIdIndexRoute = ProfileIdIndexRouteImport.update({
   path: '/',
   getParentRoute: () => ProfileIdRoute,
 } as any)
-const ProfileIdStoresRoute = ProfileIdStoresRouteImport.update({
-  id: '/stores',
-  path: '/stores',
+const ProfileIdDishesRoute = ProfileIdDishesRouteImport.update({
+  id: '/dishes',
+  path: '/dishes',
   getParentRoute: () => ProfileIdRoute,
 } as any)
 const ProfileIdIngredientsRoute = ProfileIdIngredientsRouteImport.update({
@@ -43,19 +43,19 @@ const ProfileIdIngredientsRoute = ProfileIdIngredientsRouteImport.update({
   path: '/ingredients',
   getParentRoute: () => ProfileIdRoute,
 } as any)
-const ProfileIdDishesRoute = ProfileIdDishesRouteImport.update({
-  id: '/dishes',
-  path: '/dishes',
-  getParentRoute: () => ProfileIdRoute,
-} as any)
-const ProfileIdDishNewRoute = ProfileIdDishNewRouteImport.update({
-  id: '/dish/new',
-  path: '/dish/new',
+const ProfileIdStoresRoute = ProfileIdStoresRouteImport.update({
+  id: '/stores',
+  path: '/stores',
   getParentRoute: () => ProfileIdRoute,
 } as any)
 const ProfileIdDishIdRoute = ProfileIdDishIdRouteImport.update({
   id: '/dish/$id',
   path: '/dish/$id',
+  getParentRoute: () => ProfileIdRoute,
+} as any)
+const ProfileIdDishNewRoute = ProfileIdDishNewRouteImport.update({
+  id: '/dish/new',
+  path: '/dish/new',
   getParentRoute: () => ProfileIdRoute,
 } as any)
 
@@ -128,18 +128,18 @@ export interface RootRouteChildren {
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
-    '/$profileId': {
-      id: '/$profileId'
-      path: '/$profileId'
-      fullPath: '/$profileId'
-      preLoaderRoute: typeof ProfileIdRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/': {
       id: '/'
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/$profileId': {
+      id: '/$profileId'
+      path: '/$profileId'
+      fullPath: '/$profileId'
+      preLoaderRoute: typeof ProfileIdRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/$profileId/': {
@@ -149,11 +149,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ProfileIdIndexRouteImport
       parentRoute: typeof ProfileIdRoute
     }
-    '/$profileId/stores': {
-      id: '/$profileId/stores'
-      path: '/stores'
-      fullPath: '/$profileId/stores'
-      preLoaderRoute: typeof ProfileIdStoresRouteImport
+    '/$profileId/dishes': {
+      id: '/$profileId/dishes'
+      path: '/dishes'
+      fullPath: '/$profileId/dishes'
+      preLoaderRoute: typeof ProfileIdDishesRouteImport
       parentRoute: typeof ProfileIdRoute
     }
     '/$profileId/ingredients': {
@@ -163,18 +163,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ProfileIdIngredientsRouteImport
       parentRoute: typeof ProfileIdRoute
     }
-    '/$profileId/dishes': {
-      id: '/$profileId/dishes'
-      path: '/dishes'
-      fullPath: '/$profileId/dishes'
-      preLoaderRoute: typeof ProfileIdDishesRouteImport
-      parentRoute: typeof ProfileIdRoute
-    }
-    '/$profileId/dish/new': {
-      id: '/$profileId/dish/new'
-      path: '/dish/new'
-      fullPath: '/$profileId/dish/new'
-      preLoaderRoute: typeof ProfileIdDishNewRouteImport
+    '/$profileId/stores': {
+      id: '/$profileId/stores'
+      path: '/stores'
+      fullPath: '/$profileId/stores'
+      preLoaderRoute: typeof ProfileIdStoresRouteImport
       parentRoute: typeof ProfileIdRoute
     }
     '/$profileId/dish/$id': {
@@ -182,6 +175,13 @@ declare module '@tanstack/react-router' {
       path: '/dish/$id'
       fullPath: '/$profileId/dish/$id'
       preLoaderRoute: typeof ProfileIdDishIdRouteImport
+      parentRoute: typeof ProfileIdRoute
+    }
+    '/$profileId/dish/new': {
+      id: '/$profileId/dish/new'
+      path: '/dish/new'
+      fullPath: '/$profileId/dish/new'
+      preLoaderRoute: typeof ProfileIdDishNewRouteImport
       parentRoute: typeof ProfileIdRoute
     }
   }

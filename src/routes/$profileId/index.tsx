@@ -1,21 +1,22 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
-import { useSuspenseQuery } from "@tanstack/react-query";
-import { useMutation } from "convex/react";
 import { convexQuery } from "@convex-dev/react-query";
-import { api } from "../../../convex/_generated/api";
+import { useSuspenseQuery } from "@tanstack/react-query";
+import { Link, createFileRoute } from "@tanstack/react-router";
+import { useMutation } from "convex/react";
 import {
-  ShoppingCart,
-  Plus,
-  Minus,
-  X,
   Check,
-  Trash2,
   Home,
+  Minus,
+  Plus,
   Printer,
+  ShoppingCart,
+  Trash2,
+  X,
 } from "lucide-react";
 import { useState } from "react";
-import type { Id } from "../../../convex/_generated/dataModel";
+import { ConfirmModal } from "~/components/Modal";
 import { useProfileId } from "~/contexts/ProfileContext";
+import { api } from "../../../convex/_generated/api";
+import type { Id } from "../../../convex/_generated/dataModel";
 
 export const Route = createFileRoute("/$profileId/")({
   component: ShoppingListPage,
@@ -58,19 +59,19 @@ function ShoppingListPage() {
   };
 
 
-  type MiscItem = { id: string; name: string; storeId?: Id<"stores">; checked: boolean };
-
   // Calculate progress (exclude "have it" items from count).
   // activeItems = ingredient items that are not excluded (marked as "have it at home").
-  const activeItems = data.items.filter((item: { isExcluded: boolean }) => !item.isExcluded);
+  const activeItems = data.items.filter((item) => !item.isExcluded);
   // totalItems includes all active ingredient items + all misc items.
   const totalItems = activeItems.length + data.miscItems.length;
   const checkedItems =
-    activeItems.filter((i: { isChecked: boolean }) => i.isChecked).length +
-    data.miscItems.filter((item: MiscItem) => item.checked).length;
+    activeItems.filter((i) => i.isChecked).length +
+    data.miscItems.filter((item) => item.checked).length;
 
   const isEmpty =
-    data.selectedDishes.length === 0 && data.miscItems.length === 0;
+    data.selectedDishes.length === 0 &&
+    data.items.length === 0 &&
+    data.miscItems.length === 0;
 
   return (
     <main className="p-4">
@@ -124,7 +125,7 @@ function ShoppingListPage() {
               </Link>
             </div>
             <div className="flex flex-wrap gap-2">
-              {data.selectedDishes.map(({ dish, count }: { dish?: { _id: Id<"dishes">; name: string }; count: number }) =>
+              {data.selectedDishes.map(({ dish, count }) =>
                 dish ? (
                   <div
                     key={dish._id}
@@ -239,13 +240,14 @@ function ShoppingListPage() {
                 const storeId = store?._id || null;
 
                 // Get dish ingredients for this store.
-                const storeIngredients = data.byStore.find(
-                  (s: { store?: { _id: string } }) => (s.store?._id || null) === storeId
-                )?.items || [];
+                const storeIngredients =
+                  data.byStore.find(
+                    (s) => (s.store?._id || null) === storeId
+                  )?.items || [];
 
                 // Get misc items for this store.
                 const storeMiscItems = data.miscItems.filter(
-                  (item: MiscItem) => (item.storeId || null) === storeId
+                  (item) => (item.storeId || null) === storeId
                 );
 
                 if (storeIngredients.length === 0 && storeMiscItems.length === 0) return null;
@@ -270,7 +272,7 @@ function ShoppingListPage() {
                       {store?.name || "Other"}
                     </div>
                     <div className="space-y-1">
-                      {storeIngredients.map((item: any) => (
+                      {storeIngredients.map((item) => (
                         <ShoppingItem
                           key={item.ingredientId}
                           item={item}
@@ -295,7 +297,7 @@ function ShoppingListPage() {
                           }}
                         />
                       ))}
-                      {storeMiscItems.map((item: MiscItem) => (
+                      {storeMiscItems.map((item) => (
                         <MiscItemComponent
                           key={item.id}
                           item={item}
@@ -315,33 +317,16 @@ function ShoppingListPage() {
 
       {/* Clear confirmation modal. */}
       {showClearConfirm && (
-        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl p-6 max-w-sm w-full">
-            <h2 className="text-lg font-semibold text-stone-800 mb-2">
-              Clear List?
-            </h2>
-            <p className="text-stone-600 mb-6">
-              This will remove all dishes and items from your shopping list.
-            </p>
-            <div className="flex gap-3">
-              <button
-                onClick={() => setShowClearConfirm(false)}
-                className="flex-1 btn-secondary"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={() => {
-                  clearList({ profileId });
-                  setShowClearConfirm(false);
-                }}
-                className="flex-1 bg-red-500 text-white font-medium px-4 py-2.5 rounded-xl hover:bg-red-600 transition-colors"
-              >
-                Clear
-              </button>
-            </div>
-          </div>
-        </div>
+        <ConfirmModal
+          title="Clear List?"
+          message="This will remove all dishes and items from your shopping list."
+          confirmLabel="Clear"
+          onClose={() => setShowClearConfirm(false)}
+          onConfirm={() => {
+            clearList({ profileId });
+            setShowClearConfirm(false);
+          }}
+        />
       )}
     </main>
   );
@@ -358,7 +343,7 @@ function ShoppingItem({
     ingredient: { name: string };
     totalCount: number;
     manualQuantity: number;
-    fromDishes: string[];
+    fromDishes: Array<string>;
     isChecked: boolean;
     isExcluded: boolean;
   };

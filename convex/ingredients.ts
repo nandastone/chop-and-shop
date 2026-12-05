@@ -77,7 +77,7 @@ export const update = mutation({
       throw new Error(`Ingredient "${duplicate.name}" already exists`);
     }
 
-    await ctx.db.patch(args.id, {
+    await ctx.db.patch("ingredients", args.id, {
       name: args.name.trim(),
       storeId: args.storeId,
     });
@@ -98,9 +98,9 @@ export const remove = mutation({
         (item) => item.ingredientId !== args.id
       );
       if (filtered.length !== dish.items.length) {
-        await ctx.db.patch(dish._id, { items: filtered });
+        await ctx.db.patch("dishes", dish._id, { items: filtered });
       }
     }
-    await ctx.db.delete(args.id);
+    await ctx.db.delete("ingredients", args.id);
   },
 });

@@ -1,14 +1,17 @@
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useSuspenseQuery } from "@tanstack/react-query";
-import { useMutation } from "convex/react";
 import { convexQuery } from "@convex-dev/react-query";
-import { api } from "../../../convex/_generated/api";
-import { Plus, Search, Pencil, Trash2, X, Package } from "lucide-react";
-import { useState, useEffect, useRef } from "react";
+import { useSuspenseQuery } from "@tanstack/react-query";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { useMutation } from "convex/react";
+import { Package, Pencil, Plus, Trash2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import type { Id } from "../../../convex/_generated/dataModel";
-import { useProfileId } from "~/contexts/ProfileContext";
+import { AddIngredientModal } from "~/components/AddIngredientModal";
 import { IngredientCard } from "~/components/IngredientCard";
+import { ConfirmModal, Modal } from "~/components/Modal";
+import { SearchInput } from "~/components/SearchInput";
+import { useProfileId } from "~/contexts/ProfileContext";
+import { api } from "../../../convex/_generated/api";
+import type { Id } from "../../../convex/_generated/dataModel";
 
 export const Route = createFileRoute("/$profileId/ingredients")({
   component: IngredientsPage,
@@ -25,7 +28,9 @@ function IngredientsPage() {
   const { data: ingredients } = useSuspenseQuery(
     convexQuery(api.ingredients.list, { profileId })
   );
-  const { data: stores } = useSuspenseQuery(convexQuery(api.stores.list, { profileId }));
+  const { data: stores } = useSuspenseQuery(
+    convexQuery(api.stores.list, { profileId })
+  );
   const { data: shoppingList } = useSuspenseQuery(
     convexQuery(api.shoppingList.get, { profileId })
   );
@@ -66,17 +71,9 @@ function IngredientsPage() {
     name: string;
     storeId?: Id<"stores">;
   } | null>(null);
-  const [newName, setNewName] = useState("");
-  const [newStore, setNewStore] = useState<string>("");
   const [deleteConfirm, setDeleteConfirm] = useState<Id<"ingredients"> | null>(
     null
   );
-  // Real-time duplicate detection for add modal.
-  const createDuplicate = newName.trim()
-    ? ingredients.find(
-        (i) => i.name.toLowerCase() === newName.trim().toLowerCase()
-      )
-    : null;
 
   // Real-time duplicate detection for edit modal (excluding self).
   const editDuplicate =
@@ -91,7 +88,10 @@ function IngredientsPage() {
   // Build a map of manual ingredient quantities.
   const manualQuantities = new Map<Id<"ingredients">, number>(
     (shoppingList.manualIngredients || []).map(
-      (i: { ingredientId: Id<"ingredients">; quantity: number }) => [i.ingredientId, i.quantity]
+      (i: { ingredientId: Id<"ingredients">; quantity: number }) => [
+        i.ingredientId,
+        i.quantity,
+      ]
     )
   );
 
@@ -119,22 +119,20 @@ function IngredientsPage() {
     ingredientCountByStore.set(key, (ingredientCountByStore.get(key) || 0) + 1);
   }
 
-  const handleCreate = async () => {
-    if (!newName.trim() || createDuplicate) return;
-
-    await createIngredient({
-      profileId,
-      name: newName.trim(),
-      storeId: newStore ? (newStore as Id<"stores">) : undefined,
-    });
-    toast.success(`Added "${newName.trim()}"`);
-    setNewName("");
-    setNewStore("");
-    setShowAddModal(false);
+  const handleCreate = async ({
+    name,
+    storeId,
+  }: {
+    name: string;
+    storeId?: Id<"stores">;
+  }) => {
+    await createIngredient({ profileId, name, storeId });
+    toast.success(`Added "${name}"`);
   };
 
   const handleUpdate = async () => {
-    if (!editingIngredient || !editingIngredient.name.trim() || editDuplicate) return;
+    if (!editingIngredient || !editingIngredient.name.trim() || editDuplicate)
+      return;
 
     await updateIngredient({
       profileId,
@@ -171,16 +169,12 @@ function IngredientsPage() {
       </div>
 
       {/* Search. */}
-      <div className="relative mb-3">
-        <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-stone-400" />
-        <input
-          type="text"
-          placeholder="Search ingredients..."
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          className="input pl-10"
-        />
-      </div>
+      <SearchInput
+        value={search}
+        onChange={setSearch}
+        placeholder="Search ingredients..."
+        className="mb-3"
+      />
 
       {/* Store filter chips. */}
       <div className="flex gap-2 overflow-x-auto pb-3 mb-3 -mx-4 px-4">
@@ -246,7 +240,7 @@ function IngredientsPage() {
       {/* Ingredient grid. */}
       {filteredIngredients.length === 0 ? (
         <EmptyState
-          hasSearch={search.length > 0}
+          searchQuery={search}
           onAdd={() => setShowAddModal(true)}
         />
       ) : (
@@ -292,54 +286,13 @@ function IngredientsPage() {
 
       {/* Add modal. */}
       {showAddModal && (
-        <Modal onClose={() => setShowAddModal(false)} title="New Ingredient">
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              handleCreate();
-            }}
-          >
-            <input
-              type="text"
-              value={newName}
-              onChange={(e) => setNewName(e.target.value)}
-              placeholder="Ingredient name"
-              className={`input mb-3 ${createDuplicate ? "border-red-500" : ""}`}
-              autoFocus
-            />
-            {createDuplicate && (
-              <p className="text-red-500 text-sm mb-3 -mt-2">"{createDuplicate.name}" already exists silly billy</p>
-            )}
-            <select
-              value={newStore}
-              onChange={(e) => setNewStore(e.target.value)}
-              className="input mb-4"
-            >
-              <option value="">Select store (optional)</option>
-              {stores.map((store) => (
-                <option key={store._id} value={store._id}>
-                  {store.name}
-                </option>
-              ))}
-            </select>
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={() => setShowAddModal(false)}
-                className="flex-1 btn-secondary"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={!newName.trim() || !!createDuplicate}
-                className="flex-1 btn-primary"
-              >
-                Create
-              </button>
-            </div>
-          </form>
-        </Modal>
+        <AddIngredientModal
+          initialName={search}
+          ingredients={ingredients}
+          stores={stores}
+          onClose={() => setShowAddModal(false)}
+          onSubmit={handleCreate}
+        />
       )}
 
       {/* Edit modal. */}
@@ -358,14 +311,19 @@ function IngredientsPage() {
               type="text"
               value={editingIngredient.name}
               onChange={(e) =>
-                setEditingIngredient({ ...editingIngredient, name: e.target.value })
+                setEditingIngredient({
+                  ...editingIngredient,
+                  name: e.target.value,
+                })
               }
               placeholder="Ingredient name"
               className={`input mb-3 ${editDuplicate ? "border-red-500" : ""}`}
               autoFocus
             />
             {editDuplicate && (
-              <p className="text-red-500 text-sm mb-3 -mt-2">"{editDuplicate.name}" already exists silly billy</p>
+              <p className="text-red-500 text-sm mb-3 -mt-2">
+                "{editDuplicate.name}" already exists silly billy
+              </p>
             )}
             <select
               value={editingIngredient.storeId || ""}
@@ -418,62 +376,23 @@ function IngredientsPage() {
 
       {/* Delete confirmation. */}
       {deleteConfirm && (
-        <Modal onClose={() => setDeleteConfirm(null)} title="Delete Ingredient?">
-          <p className="text-stone-600 mb-4">
-            This will remove the ingredient from all dishes that use it.
-          </p>
-          <div className="flex gap-2">
-            <button
-              onClick={() => setDeleteConfirm(null)}
-              className="flex-1 btn-secondary"
-            >
-              Cancel
-            </button>
-            <button
-              onClick={() => handleDelete(deleteConfirm)}
-              className="flex-1 bg-red-500 text-white font-medium px-4 py-2.5 rounded-xl hover:bg-red-600 transition-colors"
-            >
-              Delete
-            </button>
-          </div>
-        </Modal>
+        <ConfirmModal
+          title="Delete Ingredient?"
+          message="This will remove the ingredient from all dishes that use it."
+          confirmLabel="Delete"
+          onClose={() => setDeleteConfirm(null)}
+          onConfirm={() => handleDelete(deleteConfirm)}
+        />
       )}
     </main>
   );
 }
 
-function Modal({
-  onClose,
-  title,
-  children,
-}: {
-  onClose: () => void;
-  title: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-      <div className="bg-white rounded-2xl p-6 max-w-sm w-full">
-        <div className="flex items-center justify-between mb-4">
-          <h2 className="text-lg font-semibold text-stone-800">{title}</h2>
-          <button
-            onClick={onClose}
-            className="p-1 rounded-lg hover:bg-stone-100"
-          >
-            <X className="w-5 h-5 text-stone-400" />
-          </button>
-        </div>
-        {children}
-      </div>
-    </div>
-  );
-}
-
 function EmptyState({
-  hasSearch,
+  searchQuery,
   onAdd,
 }: {
-  hasSearch: boolean;
+  searchQuery: string;
   onAdd: () => void;
 }) {
   return (
@@ -481,12 +400,17 @@ function EmptyState({
       <div className="w-16 h-16 bg-coral-100 rounded-full flex items-center justify-center mb-4">
         <Package className="w-8 h-8 text-coral-500" />
       </div>
-      {hasSearch ? (
+      {searchQuery ? (
         <>
           <h3 className="font-semibold text-stone-700 mb-1">
             No ingredients found
           </h3>
-          <p className="text-sm text-stone-500">Try a different search term</p>
+          <p className="text-sm text-stone-500 mb-4">
+            No ingredients found for "{searchQuery}"
+          </p>
+          <button onClick={onAdd} className="btn-primary">
+            Add ingredient
+          </button>
         </>
       ) : (
         <>

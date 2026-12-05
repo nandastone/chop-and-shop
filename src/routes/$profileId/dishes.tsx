@@ -1,12 +1,13 @@
-import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useSuspenseQuery } from "@tanstack/react-query";
-import { useMutation } from "convex/react";
 import { convexQuery } from "@convex-dev/react-query";
-import { api } from "../../../convex/_generated/api";
-import { Plus, Minus, Search, ChefHat, Pencil } from "lucide-react";
+import { useSuspenseQuery } from "@tanstack/react-query";
+import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
+import { useMutation } from "convex/react";
+import { ChefHat, Minus, Pencil, Plus } from "lucide-react";
 import { useState } from "react";
-import type { Id } from "../../../convex/_generated/dataModel";
+import { SearchInput } from "~/components/SearchInput";
 import { useProfileId } from "~/contexts/ProfileContext";
+import { api } from "../../../convex/_generated/api";
+import type { Id } from "../../../convex/_generated/dataModel";
 
 export const Route = createFileRoute("/$profileId/dishes")({
   component: DishesPage,
@@ -50,16 +51,12 @@ function DishesPage() {
       </div>
 
       {/* Search. */}
-      <div className="relative mb-4">
-        <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-stone-400" />
-        <input
-          type="text"
-          placeholder="Search dishes..."
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          className="input pl-10"
-        />
-      </div>
+      <SearchInput
+        value={search}
+        onChange={setSearch}
+        placeholder="Search dishes..."
+        className="mb-4"
+      />
 
       {/* Dish list. */}
       {filteredDishes.length === 0 ? (

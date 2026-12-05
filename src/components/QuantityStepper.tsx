@@ -1,4 +1,4 @@
-import { Plus, Minus } from "lucide-react";
+import { Minus, Plus } from "lucide-react";
 
 // Inline quantity stepper with - [qty] + controls.
 export function QuantityStepper({

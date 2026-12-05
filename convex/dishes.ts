@@ -16,7 +16,7 @@ export const list = query({
 export const get = query({
   args: { id: v.id("dishes") },
   handler: async (ctx, args) => {
-    return await ctx.db.get(args.id);
+    return await ctx.db.get("dishes", args.id);
   },
 });
 
@@ -78,7 +78,7 @@ export const update = mutation({
     ),
   },
   handler: async (ctx, args) => {
-    await ctx.db.patch(args.id, {
+    await ctx.db.patch("dishes", args.id, {
       name: args.name,
       items: args.items,
     });
@@ -89,6 +89,6 @@ export const update = mutation({
 export const remove = mutation({
   args: { id: v.id("dishes") },
   handler: async (ctx, args) => {
-    await ctx.db.delete(args.id);
+    await ctx.db.delete("dishes", args.id);
   },
 });

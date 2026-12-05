@@ -1,14 +1,16 @@
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useSuspenseQuery } from "@tanstack/react-query";
-import { useMutation } from "convex/react";
 import { convexQuery } from "@convex-dev/react-query";
-import { api } from "../../../convex/_generated/api";
-import { ArrowLeft, Search, Package, Plus, X } from "lucide-react";
+import { useSuspenseQuery } from "@tanstack/react-query";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { useMutation } from "convex/react";
+import { ArrowLeft, Package, Plus } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
-import type { Id } from "../../../convex/_generated/dataModel";
-import { useProfileId } from "~/contexts/ProfileContext";
+import { AddIngredientModal } from "~/components/AddIngredientModal";
 import { IngredientCard } from "~/components/IngredientCard";
+import { SearchInput } from "~/components/SearchInput";
+import { useProfileId } from "~/contexts/ProfileContext";
+import { api } from "../../../convex/_generated/api";
+import type { Id } from "../../../convex/_generated/dataModel";
 
 export const Route = createFileRoute("/$profileId/dish/new")({
   component: NewDishPage,
@@ -20,7 +22,9 @@ function NewDishPage() {
   const { data: allIngredients } = useSuspenseQuery(
     convexQuery(api.ingredients.list, { profileId })
   );
-  const { data: stores } = useSuspenseQuery(convexQuery(api.stores.list, { profileId }));
+  const { data: stores } = useSuspenseQuery(
+    convexQuery(api.stores.list, { profileId })
+  );
 
   const createDish = useMutation(api.dishes.create);
   const createIngredient = useMutation(api.ingredients.create);
@@ -32,33 +36,25 @@ function NewDishPage() {
   >(new Map());
   const [searchQuery, setSearchQuery] = useState("");
   const [showAddModal, setShowAddModal] = useState(false);
-  const [newIngredientName, setNewIngredientName] = useState("");
-  const [newIngredientStore, setNewIngredientStore] = useState<string>("");
-  // Real-time duplicate detection.
-  const ingredientDuplicate = newIngredientName.trim()
-    ? allIngredients.find(
-        (i) => i.name.toLowerCase() === newIngredientName.trim().toLowerCase()
-      )
-    : null;
 
-  const handleCreateIngredient = async () => {
-    if (!newIngredientName.trim() || ingredientDuplicate) return;
-    const ingredientName = newIngredientName.trim();
-
+  const handleCreateIngredient = async ({
+    name: ingredientName,
+    storeId,
+  }: {
+    name: string;
+    storeId?: Id<"stores">;
+  }) => {
     const newId = await createIngredient({
       profileId,
       name: ingredientName,
-      storeId: newIngredientStore
-        ? (newIngredientStore as Id<"stores">)
-        : undefined,
+      storeId,
     });
     // Auto-select the new ingredient.
-    const newItems = new Map(items);
-    newItems.set(newId, { name: ingredientName, quantity: 1 });
-    setItems(newItems);
-    setNewIngredientName("");
-    setNewIngredientStore("");
-    setShowAddModal(false);
+    setItems((prev) => {
+      const next = new Map(prev);
+      next.set(newId, { name: ingredientName, quantity: 1 });
+      return next;
+    });
   };
 
   const handleSave = async () => {
@@ -81,29 +77,29 @@ function NewDishPage() {
     ingredientId: Id<"ingredients">,
     ingredientName: string
   ) => {
-    const existing = items.get(ingredientId);
-    const newItems = new Map(items);
-    if (existing) {
-      newItems.set(ingredientId, {
+    setItems((prev) => {
+      const existing = prev.get(ingredientId);
+      const next = new Map(prev);
+      next.set(ingredientId, {
         name: ingredientName,
-        quantity: existing.quantity + 1,
+        quantity: existing ? existing.quantity + 1 : 1,
       });
-    } else {
-      newItems.set(ingredientId, { name: ingredientName, quantity: 1 });
-    }
-    setItems(newItems);
+      return next;
+    });
   };
 
   const handleDecrementIngredient = (ingredientId: Id<"ingredients">) => {
-    const existing = items.get(ingredientId);
-    if (!existing) return;
-    const newItems = new Map(items);
-    if (existing.quantity <= 1) {
-      newItems.delete(ingredientId);
-    } else {
-      newItems.set(ingredientId, { ...existing, quantity: existing.quantity - 1 });
-    }
-    setItems(newItems);
+    setItems((prev) => {
+      const existing = prev.get(ingredientId);
+      if (!existing) return prev;
+      const next = new Map(prev);
+      if (existing.quantity <= 1) {
+        next.delete(ingredientId);
+      } else {
+        next.set(ingredientId, { ...existing, quantity: existing.quantity - 1 });
+      }
+      return next;
+    });
   };
 
   const filteredIngredients = allIngredients
@@ -120,7 +116,9 @@ function NewDishPage() {
       {/* Header. */}
       <div className="flex items-center gap-3 mb-6">
         <button
-          onClick={() => navigate({ to: "/$profileId/dishes", params: { profileId } })}
+          onClick={() =>
+            navigate({ to: "/$profileId/dishes", params: { profileId } })
+          }
           className="p-2 -ml-2 rounded-xl hover:bg-stone-100"
         >
           <ArrowLeft className="w-6 h-6 text-stone-600" />
@@ -142,30 +140,14 @@ function NewDishPage() {
 
       {/* Search + add row. */}
       <div className="flex gap-2 mb-4">
-        <div className="relative flex-1">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-stone-400" />
-          <input
-            type="text"
-            placeholder="Search ingredients..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="input pl-10 pr-9"
-          />
-          {searchQuery && (
-            <button
-              type="button"
-              onClick={() => setSearchQuery("")}
-              className="absolute right-3 top-1/2 -translate-y-1/2 p-0.5 rounded-full hover:bg-stone-200"
-            >
-              <X className="w-4 h-4 text-stone-400" />
-            </button>
-          )}
-        </div>
+        <SearchInput
+          value={searchQuery}
+          onChange={setSearchQuery}
+          placeholder="Search ingredients..."
+          className="flex-1"
+        />
         <button
-          onClick={() => {
-            setNewIngredientName(searchQuery);
-            setShowAddModal(true);
-          }}
+          onClick={() => setShowAddModal(true)}
           className="px-3 rounded-xl bg-coral-500 text-white hover:bg-coral-600 text-sm font-medium flex items-center gap-1"
         >
           <Plus className="w-4 h-4" />
@@ -184,10 +166,7 @@ function NewDishPage() {
                 : "No ingredients yet"}
             </p>
             <button
-              onClick={() => {
-                setNewIngredientName(searchQuery);
-                setShowAddModal(true);
-              }}
+              onClick={() => setShowAddModal(true)}
               className="btn-primary"
             >
               Add ingredient
@@ -229,67 +208,13 @@ function NewDishPage() {
 
       {/* Add ingredient modal. */}
       {showAddModal && (
-        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl p-6 max-w-sm w-full">
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="text-lg font-semibold text-stone-800">
-                New Ingredient
-              </h2>
-              <button
-                onClick={() => setShowAddModal(false)}
-                className="p-1 rounded-lg hover:bg-stone-100"
-              >
-                <X className="w-5 h-5 text-stone-400" />
-              </button>
-            </div>
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                handleCreateIngredient();
-              }}
-            >
-              <input
-                type="text"
-                value={newIngredientName}
-                onChange={(e) => setNewIngredientName(e.target.value)}
-                placeholder="Ingredient name"
-                className={`input mb-3 ${ingredientDuplicate ? "border-red-500" : ""}`}
-                autoFocus
-              />
-              {ingredientDuplicate && (
-                <p className="text-red-500 text-sm mb-3 -mt-2">"{ingredientDuplicate.name}" already exists silly billy</p>
-              )}
-              <select
-                value={newIngredientStore}
-                onChange={(e) => setNewIngredientStore(e.target.value)}
-                className="input mb-4"
-              >
-                <option value="">Select store (optional)</option>
-                {stores.map((store) => (
-                  <option key={store._id} value={store._id}>
-                    {store.name}
-                  </option>
-                ))}
-              </select>
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => setShowAddModal(false)}
-                  className="flex-1 btn-secondary"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={!newIngredientName.trim() || !!ingredientDuplicate}
-                  className="flex-1 btn-primary"
-                >
-                  Create
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+        <AddIngredientModal
+          initialName={searchQuery}
+          ingredients={allIngredients}
+          stores={stores}
+          onClose={() => setShowAddModal(false)}
+          onSubmit={handleCreateIngredient}
+        />
       )}
     </main>
   );

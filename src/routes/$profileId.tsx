@@ -1,11 +1,11 @@
-import { useEffect, useState } from "react";
 import {
-  createFileRoute,
-  Outlet,
   Link,
+  Outlet,
+  createFileRoute,
   useRouterState,
 } from "@tanstack/react-router";
-import { UtensilsCrossed, ShoppingCart, Store, Package } from "lucide-react";
+import { Package, ShoppingCart, Store, UtensilsCrossed } from "lucide-react";
+import { useEffect, useState } from "react";
 import { ProfileProvider } from "~/contexts/ProfileContext";
 
 // Detect when the virtual keyboard is open by comparing visual viewport to window height.

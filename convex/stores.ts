@@ -64,7 +64,7 @@ export const update = mutation({
   },
   handler: async (ctx, args) => {
     const { id, ...updates } = args;
-    await ctx.db.patch(id, updates);
+    await ctx.db.patch("stores", id, updates);
   },
 });
 
@@ -75,7 +75,7 @@ export const updateColor = mutation({
     color: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    await ctx.db.patch(args.id, { color: args.color });
+    await ctx.db.patch("stores", args.id, { color: args.color });
   },
 });
 
@@ -87,11 +87,11 @@ export const updateImage = mutation({
   },
   handler: async (ctx, args) => {
     // Delete old image if exists.
-    const store = await ctx.db.get(args.id);
+    const store = await ctx.db.get("stores", args.id);
     if (store?.imageId && args.imageId !== store.imageId) {
       await ctx.storage.delete(store.imageId);
     }
-    await ctx.db.patch(args.id, { imageId: args.imageId });
+    await ctx.db.patch("stores", args.id, { imageId: args.imageId });
   },
 });
 
@@ -99,10 +99,10 @@ export const updateImage = mutation({
 export const removeImage = mutation({
   args: { id: v.id("stores") },
   handler: async (ctx, args) => {
-    const store = await ctx.db.get(args.id);
+    const store = await ctx.db.get("stores", args.id);
     if (store?.imageId) {
       await ctx.storage.delete(store.imageId);
-      await ctx.db.patch(args.id, { imageId: undefined });
+      await ctx.db.patch("stores", args.id, { imageId: undefined });
     }
   },
 });
@@ -111,7 +111,7 @@ export const removeImage = mutation({
 export const remove = mutation({
   args: { id: v.id("stores"), profileId: v.string() },
   handler: async (ctx, args) => {
-    const store = await ctx.db.get(args.id);
+    const store = await ctx.db.get("stores", args.id);
 
     // Delete store image if exists.
     if (store?.imageId) {
@@ -125,10 +125,12 @@ export const remove = mutation({
       .collect();
     for (const ingredient of ingredients) {
       if (ingredient.storeId === args.id) {
-        await ctx.db.patch(ingredient._id, { storeId: undefined });
+        await ctx.db.patch("ingredients", ingredient._id, {
+          storeId: undefined,
+        });
       }
     }
-    await ctx.db.delete(args.id);
+    await ctx.db.delete("stores", args.id);
   },
 });
 
@@ -137,7 +139,7 @@ export const reorder = mutation({
   args: { orderedIds: v.array(v.id("stores")) },
   handler: async (ctx, args) => {
     for (let i = 0; i < args.orderedIds.length; i++) {
-      await ctx.db.patch(args.orderedIds[i], { sortOrder: i });
+      await ctx.db.patch("stores", args.orderedIds[i], { sortOrder: i });
     }
   },
 });

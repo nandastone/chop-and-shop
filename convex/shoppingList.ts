@@ -1,29 +1,17 @@
 import { v } from "convex/values";
 import { mutation, query } from "./_generated/server";
-import type { Id } from "./_generated/dataModel";
-
-// Type for the shopping list document.
-type ShoppingListDoc = {
-  _id: Id<"shoppingList">;
-  profileId: string;
-  selectedDishes: Array<{ dishId: Id<"dishes">; count: number }>;
-  manualIngredients?: Array<{ ingredientId: Id<"ingredients">; quantity: number }>;
-  excludedIngredientIds: Id<"ingredients">[];
-  checkedIngredientIds: Id<"ingredients">[];
-  miscItems: Array<{
-    id: string;
-    name: string;
-    storeId?: Id<"stores">;
-    checked: boolean;
-  }>;
-};
+import type { Doc, Id } from "./_generated/dataModel";
+import type { MutationCtx, QueryCtx } from "./_generated/server";
 
 // Default empty list for queries when no list exists yet.
 const emptyList = {
   selectedDishes: [] as Array<{ dishId: Id<"dishes">; count: number }>,
-  manualIngredients: [] as Array<{ ingredientId: Id<"ingredients">; quantity: number }>,
-  excludedIngredientIds: [] as Id<"ingredients">[],
-  checkedIngredientIds: [] as Id<"ingredients">[],
+  manualIngredients: [] as Array<{
+    ingredientId: Id<"ingredients">;
+    quantity: number;
+  }>,
+  excludedIngredientIds: [] as Array<Id<"ingredients">>,
+  checkedIngredientIds: [] as Array<Id<"ingredients">>,
   miscItems: [] as Array<{
     id: string;
     name: string;
@@ -33,22 +21,22 @@ const emptyList = {
 };
 
 // Get the shopping list for reading (queries).
-async function getListForRead(ctx: { db: any }, profileId: string) {
+async function getListForRead(ctx: QueryCtx, profileId: string) {
   const existing = await ctx.db
     .query("shoppingList")
-    .withIndex("by_profile", (q: any) => q.eq("profileId", profileId))
+    .withIndex("by_profile", (q) => q.eq("profileId", profileId))
     .first();
   return existing || { _id: null, profileId, ...emptyList };
 }
 
 // Get or create the shopping list for writing (mutations).
 async function getOrCreateList(
-  ctx: { db: any },
+  ctx: MutationCtx,
   profileId: string
-): Promise<ShoppingListDoc> {
+): Promise<Doc<"shoppingList">> {
   const existing = await ctx.db
     .query("shoppingList")
-    .withIndex("by_profile", (q: any) => q.eq("profileId", profileId))
+    .withIndex("by_profile", (q) => q.eq("profileId", profileId))
     .first();
   if (existing) return existing;
 
@@ -60,7 +48,11 @@ async function getOrCreateList(
     checkedIngredientIds: [],
     miscItems: [],
   });
-  return await ctx.db.get(id);
+  const created = await ctx.db.get("shoppingList", id);
+  if (!created) {
+    throw new Error("Failed to create shopping list");
+  }
+  return created;
 }
 
 // Get the current shopping list.
@@ -89,19 +81,19 @@ export const getAggregated = query({
       .withIndex("by_profile", (q) => q.eq("profileId", args.profileId))
       .collect();
 
-    const dishMap = new Map(dishes.map((d: any) => [d._id, d]));
-    const ingredientMap = new Map(ingredients.map((i: any) => [i._id, i]));
-    const storeMap = new Map(stores.map((s: any) => [s._id, s]));
+    const dishMap = new Map(dishes.map((d) => [d._id, d]));
+    const ingredientMap = new Map(ingredients.map((i) => [i._id, i]));
+    const storeMap = new Map(stores.map((s) => [s._id, s]));
 
     // Aggregate ingredients from selected dishes.
     const aggregated = new Map<
-      string,
+      Id<"ingredients">,
       {
         ingredientId: Id<"ingredients">;
-        ingredient: (typeof ingredients)[0];
+        ingredient: Doc<"ingredients">;
         totalCount: number;
-        quantities: string[];
-        fromDishes: string[];
+        quantities: Array<number>;
+        fromDishes: Array<string>;
         manualQuantity: number; // Manually added quantity (not from dishes).
       }
     >();
@@ -130,7 +122,7 @@ export const getAggregated = query({
             ingredientId: item.ingredientId,
             ingredient,
             totalCount: totalForDish,
-            quantities: Array(count).fill(item.quantity),
+            quantities: Array<number>(count).fill(item.quantity),
             fromDishes: [dish.name],
             manualQuantity: 0,
           });
@@ -164,7 +156,7 @@ export const getAggregated = query({
     const items = Array.from(aggregated.values()).map((item) => ({
       ...item,
       store: item.ingredient.storeId
-        ? storeMap.get(item.ingredient.storeId)
+        ? (storeMap.get(item.ingredient.storeId) ?? null)
         : null,
       isExcluded: list.excludedIngredientIds.includes(item.ingredientId),
       isChecked: list.checkedIngredientIds.includes(item.ingredientId),
@@ -179,7 +171,7 @@ export const getAggregated = query({
     });
 
     // Group by store.
-    const byStore = new Map<string | null, typeof items>();
+    const byStore = new Map<Id<"stores"> | null, typeof items>();
     for (const item of items) {
       const storeKey = item.store?._id ?? null;
       const existing = byStore.get(storeKey) ?? [];
@@ -188,25 +180,23 @@ export const getAggregated = query({
     }
 
     // Enrich misc items with store details.
-    const miscItemsWithStore = list.miscItems.map((item: any) => ({
+    const miscItemsWithStore = list.miscItems.map((item) => ({
       ...item,
-      store: item.storeId ? storeMap.get(item.storeId) : null,
+      store: item.storeId ? (storeMap.get(item.storeId) ?? null) : null,
     }));
 
     return {
-      selectedDishes: list.selectedDishes.map(
-        ({ dishId, count }: { dishId: Id<"dishes">; count: number }) => ({
-          dish: dishMap.get(dishId),
-          count,
-        })
-      ),
+      selectedDishes: list.selectedDishes.map(({ dishId, count }) => ({
+        dish: dishMap.get(dishId),
+        count,
+      })),
       items,
-      byStore: Array.from(byStore.entries()).map(([storeId, items]) => ({
-        store: storeId ? storeMap.get(storeId as Id<"stores">) : null,
-        items,
+      byStore: Array.from(byStore.entries()).map(([storeId, storeItems]) => ({
+        store: storeId ? (storeMap.get(storeId) ?? null) : null,
+        items: storeItems,
       })),
       miscItems: miscItemsWithStore,
-      stores: stores.sort((a: any, b: any) => a.sortOrder - b.sortOrder),
+      stores: stores.sort((a, b) => a.sortOrder - b.sortOrder),
     };
   },
 });
@@ -216,20 +206,17 @@ export const addDish = mutation({
   args: { profileId: v.string(), dishId: v.id("dishes") },
   handler: async (ctx, args) => {
     const list = await getOrCreateList(ctx, args.profileId);
-    const existing = list.selectedDishes.find(
-      (d: { dishId: Id<"dishes">; count: number }) => d.dishId === args.dishId
-    );
+    const existing = list.selectedDishes.find((d) => d.dishId === args.dishId);
 
     if (existing) {
       // Increment count.
-      const updated = list.selectedDishes.map(
-        (d: { dishId: Id<"dishes">; count: number }) =>
-          d.dishId === args.dishId ? { ...d, count: d.count + 1 } : d
+      const updated = list.selectedDishes.map((d) =>
+        d.dishId === args.dishId ? { ...d, count: d.count + 1 } : d
       );
-      await ctx.db.patch(list._id, { selectedDishes: updated });
+      await ctx.db.patch("shoppingList", list._id, { selectedDishes: updated });
     } else {
       // Add new.
-      await ctx.db.patch(list._id, {
+      await ctx.db.patch("shoppingList", list._id, {
         selectedDishes: [
           ...list.selectedDishes,
           { dishId: args.dishId, count: 1 },
@@ -244,10 +231,8 @@ export const removeDish = mutation({
   args: { profileId: v.string(), dishId: v.id("dishes") },
   handler: async (ctx, args) => {
     const list = await getOrCreateList(ctx, args.profileId);
-    const updated = list.selectedDishes.filter(
-      (d: { dishId: Id<"dishes">; count: number }) => d.dishId !== args.dishId
-    );
-    await ctx.db.patch(list._id, { selectedDishes: updated });
+    const updated = list.selectedDishes.filter((d) => d.dishId !== args.dishId);
+    await ctx.db.patch("shoppingList", list._id, { selectedDishes: updated });
   },
 });
 
@@ -258,21 +243,22 @@ export const setDishCount = mutation({
     const list = await getOrCreateList(ctx, args.profileId);
     if (args.count <= 0) {
       const updated = list.selectedDishes.filter(
-        (d: { dishId: Id<"dishes">; count: number }) => d.dishId !== args.dishId
+        (d) => d.dishId !== args.dishId
       );
-      await ctx.db.patch(list._id, { selectedDishes: updated });
+      await ctx.db.patch("shoppingList", list._id, { selectedDishes: updated });
     } else {
       const existing = list.selectedDishes.find(
-        (d: { dishId: Id<"dishes">; count: number }) => d.dishId === args.dishId
+        (d) => d.dishId === args.dishId
       );
       if (existing) {
-        const updated = list.selectedDishes.map(
-          (d: { dishId: Id<"dishes">; count: number }) =>
-            d.dishId === args.dishId ? { ...d, count: args.count } : d
+        const updated = list.selectedDishes.map((d) =>
+          d.dishId === args.dishId ? { ...d, count: args.count } : d
         );
-        await ctx.db.patch(list._id, { selectedDishes: updated });
+        await ctx.db.patch("shoppingList", list._id, {
+          selectedDishes: updated,
+        });
       } else {
-        await ctx.db.patch(list._id, {
+        await ctx.db.patch("shoppingList", list._id, {
           selectedDishes: [
             ...list.selectedDishes,
             { dishId: args.dishId, count: args.count },
@@ -289,7 +275,7 @@ export const excludeIngredient = mutation({
   handler: async (ctx, args) => {
     const list = await getOrCreateList(ctx, args.profileId);
     if (!list.excludedIngredientIds.includes(args.ingredientId)) {
-      await ctx.db.patch(list._id, {
+      await ctx.db.patch("shoppingList", list._id, {
         excludedIngredientIds: [
           ...list.excludedIngredientIds,
           args.ingredientId,
@@ -304,9 +290,9 @@ export const includeIngredient = mutation({
   args: { profileId: v.string(), ingredientId: v.id("ingredients") },
   handler: async (ctx, args) => {
     const list = await getOrCreateList(ctx, args.profileId);
-    await ctx.db.patch(list._id, {
+    await ctx.db.patch("shoppingList", list._id, {
       excludedIngredientIds: list.excludedIngredientIds.filter(
-        (id: Id<"ingredients">) => id !== args.ingredientId
+        (id) => id !== args.ingredientId
       ),
     });
   },
@@ -318,11 +304,8 @@ export const checkItem = mutation({
   handler: async (ctx, args) => {
     const list = await getOrCreateList(ctx, args.profileId);
     if (!list.checkedIngredientIds.includes(args.ingredientId)) {
-      await ctx.db.patch(list._id, {
-        checkedIngredientIds: [
-          ...list.checkedIngredientIds,
-          args.ingredientId,
-        ],
+      await ctx.db.patch("shoppingList", list._id, {
+        checkedIngredientIds: [...list.checkedIngredientIds, args.ingredientId],
       });
     }
   },
@@ -333,9 +316,9 @@ export const uncheckItem = mutation({
   args: { profileId: v.string(), ingredientId: v.id("ingredients") },
   handler: async (ctx, args) => {
     const list = await getOrCreateList(ctx, args.profileId);
-    await ctx.db.patch(list._id, {
+    await ctx.db.patch("shoppingList", list._id, {
       checkedIngredientIds: list.checkedIngredientIds.filter(
-        (id: Id<"ingredients">) => id !== args.ingredientId
+        (id) => id !== args.ingredientId
       ),
     });
   },
@@ -348,17 +331,14 @@ export const toggleItem = mutation({
     const list = await getOrCreateList(ctx, args.profileId);
     const isChecked = list.checkedIngredientIds.includes(args.ingredientId);
     if (isChecked) {
-      await ctx.db.patch(list._id, {
+      await ctx.db.patch("shoppingList", list._id, {
         checkedIngredientIds: list.checkedIngredientIds.filter(
-          (id: Id<"ingredients">) => id !== args.ingredientId
+          (id) => id !== args.ingredientId
         ),
       });
     } else {
-      await ctx.db.patch(list._id, {
-        checkedIngredientIds: [
-          ...list.checkedIngredientIds,
-          args.ingredientId,
-        ],
+      await ctx.db.patch("shoppingList", list._id, {
+        checkedIngredientIds: [...list.checkedIngredientIds, args.ingredientId],
       });
     }
   },
@@ -374,7 +354,7 @@ export const addMiscItem = mutation({
   handler: async (ctx, args) => {
     const list = await getOrCreateList(ctx, args.profileId);
     const id = crypto.randomUUID();
-    await ctx.db.patch(list._id, {
+    await ctx.db.patch("shoppingList", list._id, {
       miscItems: [
         ...list.miscItems,
         { id, name: args.name, storeId: args.storeId, checked: false },
@@ -389,10 +369,8 @@ export const removeMiscItem = mutation({
   args: { profileId: v.string(), itemId: v.string() },
   handler: async (ctx, args) => {
     const list = await getOrCreateList(ctx, args.profileId);
-    await ctx.db.patch(list._id, {
-      miscItems: list.miscItems.filter(
-        (item: { id: string }) => item.id !== args.itemId
-      ),
+    await ctx.db.patch("shoppingList", list._id, {
+      miscItems: list.miscItems.filter((item) => item.id !== args.itemId),
     });
   },
 });
@@ -402,15 +380,9 @@ export const toggleMiscItem = mutation({
   args: { profileId: v.string(), itemId: v.string() },
   handler: async (ctx, args) => {
     const list = await getOrCreateList(ctx, args.profileId);
-    await ctx.db.patch(list._id, {
-      miscItems: list.miscItems.map(
-        (item: {
-          id: string;
-          name: string;
-          storeId?: Id<"stores">;
-          checked: boolean;
-        }) =>
-          item.id === args.itemId ? { ...item, checked: !item.checked } : item
+    await ctx.db.patch("shoppingList", list._id, {
+      miscItems: list.miscItems.map((item) =>
+        item.id === args.itemId ? { ...item, checked: !item.checked } : item
       ),
     });
   },
@@ -418,27 +390,31 @@ export const toggleMiscItem = mutation({
 
 // Add a manual ingredient to the list.
 export const addManualIngredient = mutation({
-  args: { profileId: v.string(), ingredientId: v.id("ingredients"), quantity: v.optional(v.number()) },
+  args: {
+    profileId: v.string(),
+    ingredientId: v.id("ingredients"),
+    quantity: v.optional(v.number()),
+  },
   handler: async (ctx, args) => {
     const list = await getOrCreateList(ctx, args.profileId);
     const manualIngredients = list.manualIngredients || [];
     const existing = manualIngredients.find(
-      (i: { ingredientId: Id<"ingredients">; quantity: number }) =>
-        i.ingredientId === args.ingredientId
+      (i) => i.ingredientId === args.ingredientId
     );
 
     if (existing) {
       // Increment quantity.
-      const updated = manualIngredients.map(
-        (i: { ingredientId: Id<"ingredients">; quantity: number }) =>
-          i.ingredientId === args.ingredientId
-            ? { ...i, quantity: i.quantity + (args.quantity || 1) }
-            : i
+      const updated = manualIngredients.map((i) =>
+        i.ingredientId === args.ingredientId
+          ? { ...i, quantity: i.quantity + (args.quantity || 1) }
+          : i
       );
-      await ctx.db.patch(list._id, { manualIngredients: updated });
+      await ctx.db.patch("shoppingList", list._id, {
+        manualIngredients: updated,
+      });
     } else {
       // Add new.
-      await ctx.db.patch(list._id, {
+      await ctx.db.patch("shoppingList", list._id, {
         manualIngredients: [
           ...manualIngredients,
           { ingredientId: args.ingredientId, quantity: args.quantity || 1 },
@@ -455,16 +431,21 @@ export const removeManualIngredient = mutation({
     const list = await getOrCreateList(ctx, args.profileId);
     const manualIngredients = list.manualIngredients || [];
     const updated = manualIngredients.filter(
-      (i: { ingredientId: Id<"ingredients">; quantity: number }) =>
-        i.ingredientId !== args.ingredientId
+      (i) => i.ingredientId !== args.ingredientId
     );
-    await ctx.db.patch(list._id, { manualIngredients: updated });
+    await ctx.db.patch("shoppingList", list._id, {
+      manualIngredients: updated,
+    });
   },
 });
 
 // Set manual ingredient quantity.
 export const setManualIngredientQuantity = mutation({
-  args: { profileId: v.string(), ingredientId: v.id("ingredients"), quantity: v.number() },
+  args: {
+    profileId: v.string(),
+    ingredientId: v.id("ingredients"),
+    quantity: v.number(),
+  },
   handler: async (ctx, args) => {
     const list = await getOrCreateList(ctx, args.profileId);
     const manualIngredients = list.manualIngredients || [];
@@ -472,25 +453,26 @@ export const setManualIngredientQuantity = mutation({
     if (args.quantity <= 0) {
       // Remove if quantity is 0 or less.
       const updated = manualIngredients.filter(
-        (i: { ingredientId: Id<"ingredients">; quantity: number }) =>
-          i.ingredientId !== args.ingredientId
+        (i) => i.ingredientId !== args.ingredientId
       );
-      await ctx.db.patch(list._id, { manualIngredients: updated });
+      await ctx.db.patch("shoppingList", list._id, {
+        manualIngredients: updated,
+      });
     } else {
       const existing = manualIngredients.find(
-        (i: { ingredientId: Id<"ingredients">; quantity: number }) =>
-          i.ingredientId === args.ingredientId
+        (i) => i.ingredientId === args.ingredientId
       );
       if (existing) {
-        const updated = manualIngredients.map(
-          (i: { ingredientId: Id<"ingredients">; quantity: number }) =>
-            i.ingredientId === args.ingredientId
-              ? { ...i, quantity: args.quantity }
-              : i
+        const updated = manualIngredients.map((i) =>
+          i.ingredientId === args.ingredientId
+            ? { ...i, quantity: args.quantity }
+            : i
         );
-        await ctx.db.patch(list._id, { manualIngredients: updated });
+        await ctx.db.patch("shoppingList", list._id, {
+          manualIngredients: updated,
+        });
       } else {
-        await ctx.db.patch(list._id, {
+        await ctx.db.patch("shoppingList", list._id, {
           manualIngredients: [
             ...manualIngredients,
             { ingredientId: args.ingredientId, quantity: args.quantity },
@@ -506,7 +488,7 @@ export const clear = mutation({
   args: { profileId: v.string() },
   handler: async (ctx, args) => {
     const list = await getOrCreateList(ctx, args.profileId);
-    await ctx.db.patch(list._id, {
+    await ctx.db.patch("shoppingList", list._id, {
       selectedDishes: [],
       manualIngredients: [],
       excludedIngredientIds: [],

@@ -1,12 +1,24 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
-import { useSuspenseQuery } from "@tanstack/react-query";
-import { useMutation } from "convex/react";
 import { convexQuery } from "@convex-dev/react-query";
-import { api } from "../../../convex/_generated/api";
-import { Plus, Store, Pencil, Trash2, X, Check, Package, Upload } from "lucide-react";
-import { useState, useRef } from "react";
-import type { Id } from "../../../convex/_generated/dataModel";
+import { useSuspenseQuery } from "@tanstack/react-query";
+import { Link, createFileRoute } from "@tanstack/react-router";
+import { useMutation } from "convex/react";
+import {
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Package,
+  Pencil,
+  Plus,
+  Store,
+  Trash2,
+  Upload,
+  X,
+} from "lucide-react";
+import { useRef, useState } from "react";
+import { ConfirmModal, Modal } from "~/components/Modal";
 import { useProfileId } from "~/contexts/ProfileContext";
+import { api } from "../../../convex/_generated/api";
+import type { Id } from "../../../convex/_generated/dataModel";
 
 // Predefined color palette for stores.
 const COLOR_PALETTE = [
@@ -75,8 +87,10 @@ function StoresPage() {
   // Resize image to max dimensions while maintaining aspect ratio.
   const resizeImage = (file: File, maxSize: number): Promise<Blob> => {
     return new Promise((resolve, reject) => {
+      const objectUrl = URL.createObjectURL(file);
       const img = new Image();
       img.onload = () => {
+        URL.revokeObjectURL(objectUrl);
         const canvas = document.createElement("canvas");
         let { width, height } = img;
 
@@ -114,8 +128,11 @@ function StoresPage() {
           0.9
         );
       };
-      img.onerror = reject;
-      img.src = URL.createObjectURL(file);
+      img.onerror = (err) => {
+        URL.revokeObjectURL(objectUrl);
+        reject(err);
+      };
+      img.src = objectUrl;
     });
   };
 
@@ -212,6 +229,14 @@ function StoresPage() {
     setEditImagePreview(null);
   };
 
+  const closeAddForm = () => {
+    setShowAddForm(false);
+    setNewStoreName("");
+    setNewStoreColor(undefined);
+    setNewStoreImageId(undefined);
+    setNewStoreImagePreview(null);
+  };
+
   return (
     <main className="p-4">
       {/* Header. */}
@@ -233,30 +258,13 @@ function StoresPage() {
 
       {/* Add form modal. */}
       {showAddForm && (
-        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl p-6 max-w-sm w-full max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="text-lg font-semibold text-stone-800">New Store</h2>
-              <button
-                onClick={() => {
-                  setShowAddForm(false);
-                  setNewStoreName("");
-                  setNewStoreColor(undefined);
-                  setNewStoreImageId(undefined);
-                  setNewStoreImagePreview(null);
-                }}
-                className="p-1 rounded-lg hover:bg-stone-100"
-              >
-                <X className="w-5 h-5 text-stone-400" />
-              </button>
-            </div>
-
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                handleAddStore();
-              }}
-            >
+        <Modal onClose={closeAddForm} title="New Store" scrollable>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              handleAddStore();
+            }}
+          >
               {/* Image upload. */}
               <div className="mb-4">
                 <label className="block text-sm font-medium text-stone-600 mb-2">
@@ -373,13 +381,7 @@ function StoresPage() {
               <div className="flex gap-2">
                 <button
                   type="button"
-                  onClick={() => {
-                    setShowAddForm(false);
-                    setNewStoreName("");
-                    setNewStoreColor(undefined);
-                    setNewStoreImageId(undefined);
-                    setNewStoreImagePreview(null);
-                  }}
+                  onClick={closeAddForm}
                   className="flex-1 btn-secondary"
                 >
                   Cancel
@@ -393,8 +395,7 @@ function StoresPage() {
                 </button>
               </div>
             </form>
-          </div>
-        </div>
+        </Modal>
       )}
 
       {/* Store list. */}
@@ -558,20 +559,9 @@ function StoresPage() {
                       }}
                       disabled={index === 0}
                       className="p-1 text-stone-300 hover:text-stone-500 disabled:opacity-30"
+                      aria-label="Move store up"
                     >
-                      <svg
-                        className="w-4 h-4"
-                        fill="none"
-                        stroke="currentColor"
-                        viewBox="0 0 24 24"
-                      >
-                        <path
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          strokeWidth={2}
-                          d="M5 15l7-7 7 7"
-                        />
-                      </svg>
+                      <ChevronUp className="w-4 h-4" />
                     </button>
                     <button
                       onClick={(e) => {
@@ -580,20 +570,9 @@ function StoresPage() {
                       }}
                       disabled={index === stores.length - 1}
                       className="p-1 text-stone-300 hover:text-stone-500 disabled:opacity-30"
+                      aria-label="Move store down"
                     >
-                      <svg
-                        className="w-4 h-4"
-                        fill="none"
-                        stroke="currentColor"
-                        viewBox="0 0 24 24"
-                      >
-                        <path
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          strokeWidth={2}
-                          d="M19 9l-7 7-7-7"
-                        />
-                      </svg>
+                      <ChevronDown className="w-4 h-4" />
                     </button>
                   </div>
 
@@ -672,30 +651,13 @@ function StoresPage() {
 
       {/* Delete confirmation. */}
       {deleteConfirm && (
-        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl p-6 max-w-sm w-full">
-            <h2 className="text-lg font-semibold text-stone-800 mb-2">
-              Delete Store?
-            </h2>
-            <p className="text-stone-600 mb-6">
-              Ingredients assigned to this store will become unassigned.
-            </p>
-            <div className="flex gap-3">
-              <button
-                onClick={() => setDeleteConfirm(null)}
-                className="flex-1 btn-secondary"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={() => handleDeleteStore(deleteConfirm)}
-                className="flex-1 bg-red-500 text-white font-medium px-4 py-2.5 rounded-xl hover:bg-red-600 transition-colors"
-              >
-                Delete
-              </button>
-            </div>
-          </div>
-        </div>
+        <ConfirmModal
+          title="Delete Store?"
+          message="Ingredients assigned to this store will become unassigned."
+          confirmLabel="Delete"
+          onClose={() => setDeleteConfirm(null)}
+          onConfirm={() => handleDeleteStore(deleteConfirm)}
+        />
       )}
     </main>
   );
