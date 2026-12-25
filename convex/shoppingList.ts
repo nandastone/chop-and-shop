@@ -63,38 +63,124 @@ export const get = query({
   },
 });
 
-// Get the aggregated shopping list with all details.
+// Get the aggregated shopping list with point-reads and a normalized slim payload.
 export const getAggregated = query({
   args: { profileId: v.string() },
   handler: async (ctx, args) => {
-    const list = await getListForRead(ctx, args.profileId);
-    const dishes = await ctx.db
-      .query("dishes")
-      .withIndex("by_profile", (q) => q.eq("profileId", args.profileId))
-      .collect();
-    const ingredients = await ctx.db
-      .query("ingredients")
-      .withIndex("by_profile", (q) => q.eq("profileId", args.profileId))
-      .collect();
-    const stores = await ctx.db
-      .query("stores")
-      .withIndex("by_profile", (q) => q.eq("profileId", args.profileId))
-      .collect();
+    const [list, stores] = await Promise.all([
+      getListForRead(ctx, args.profileId),
+      ctx.db
+        .query("stores")
+        .withIndex("by_profile_and_sortOrder", (q) =>
+          q.eq("profileId", args.profileId)
+        )
+        .collect(),
+    ]);
 
-    const dishMap = new Map(dishes.map((d) => [d._id, d]));
-    const ingredientMap = new Map(ingredients.map((i) => [i._id, i]));
-    const storeMap = new Map(stores.map((s) => [s._id, s]));
+    const slimStores = stores.map((s) => ({
+      _id: s._id,
+      name: s.name,
+      sortOrder: s.sortOrder,
+      color: s.color,
+    }));
+
+    const manualIngredients = list.manualIngredients ?? [];
+
+    // Early return when the list is empty — skip all dish and ingredient reads.
+    if (
+      list.selectedDishes.length === 0 &&
+      manualIngredients.length === 0 &&
+      list.miscItems.length === 0
+    ) {
+      return {
+        selectedDishes: [] as Array<{
+          dish: { _id: Id<"dishes">; name: string } | null;
+          count: number;
+        }>,
+        items: [] as Array<{
+          ingredientId: Id<"ingredients">;
+          name: string;
+          storeId: Id<"stores"> | null;
+          totalCount: number;
+          manualQuantity: number;
+          isExcluded: boolean;
+          isChecked: boolean;
+        }>,
+        miscItems: [] as Array<{
+          id: string;
+          name: string;
+          storeId: Id<"stores"> | null;
+          checked: boolean;
+        }>,
+        stores: slimStores,
+      };
+    }
+
+    // Wave 2: point-read only selected dishes and manual ingredients in parallel.
+    const uniqueDishIds = Array.from(
+      new Set(list.selectedDishes.map((d) => d.dishId))
+    );
+    const uniqueManualIngredientIds = Array.from(
+      new Set(manualIngredients.map((i) => i.ingredientId))
+    );
+
+    const [dishDocs, manualIngredientDocs] = await Promise.all([
+      Promise.all(uniqueDishIds.map((id) => ctx.db.get("dishes", id))),
+      Promise.all(
+        uniqueManualIngredientIds.map((id) => ctx.db.get("ingredients", id))
+      ),
+    ]);
+
+    const dishMap = new Map<Id<"dishes">, Doc<"dishes">>();
+    for (let i = 0; i < uniqueDishIds.length; i++) {
+      const doc = dishDocs[i];
+      if (doc) dishMap.set(uniqueDishIds[i], doc);
+    }
+
+    const ingredientMap = new Map<Id<"ingredients">, Doc<"ingredients">>();
+    for (let i = 0; i < uniqueManualIngredientIds.length; i++) {
+      const doc = manualIngredientDocs[i];
+      if (doc) ingredientMap.set(uniqueManualIngredientIds[i], doc);
+    }
+
+    // Wave 3: point-read only remaining ingredients referenced by selected dishes.
+    const remainingIngredientIds = new Set<Id<"ingredients">>();
+    for (const dish of dishMap.values()) {
+      for (const item of dish.items) {
+        if (!ingredientMap.has(item.ingredientId)) {
+          remainingIngredientIds.add(item.ingredientId);
+        }
+      }
+    }
+
+    if (remainingIngredientIds.size > 0) {
+      const ids = Array.from(remainingIngredientIds);
+      const docs = await Promise.all(
+        ids.map((id) => ctx.db.get("ingredients", id))
+      );
+      for (let i = 0; i < ids.length; i++) {
+        const doc = docs[i];
+        if (doc) ingredientMap.set(ids[i], doc);
+      }
+    }
+
+    const storeOrderMap = new Map<Id<"stores">, number>();
+    for (const store of slimStores) {
+      storeOrderMap.set(store._id, store.sortOrder);
+    }
+
+    const excludedSet = new Set(list.excludedIngredientIds);
+    const checkedSet = new Set(list.checkedIngredientIds);
 
     // Aggregate ingredients from selected dishes.
     const aggregated = new Map<
       Id<"ingredients">,
       {
         ingredientId: Id<"ingredients">;
-        ingredient: Doc<"ingredients">;
+        name: string;
+        storeId: Id<"stores"> | null;
         totalCount: number;
-        quantities: Array<number>;
-        fromDishes: Array<string>;
-        manualQuantity: number; // Manually added quantity (not from dishes).
+        manualQuantity: number;
       }
     >();
 
@@ -103,27 +189,24 @@ export const getAggregated = query({
       if (!dish) continue;
 
       for (const item of dish.items) {
-        const existing = aggregated.get(item.ingredientId);
         const ingredient = ingredientMap.get(item.ingredientId);
         if (!ingredient) continue;
 
         const totalForDish = item.quantity * count;
+        const existing = aggregated.get(item.ingredientId);
 
         if (existing) {
           existing.totalCount += totalForDish;
-          for (let i = 0; i < count; i++) {
-            existing.quantities.push(item.quantity);
-          }
-          if (!existing.fromDishes.includes(dish.name)) {
-            existing.fromDishes.push(dish.name);
-          }
         } else {
+          const validStoreId =
+            ingredient.storeId && storeOrderMap.has(ingredient.storeId)
+              ? ingredient.storeId
+              : null;
           aggregated.set(item.ingredientId, {
             ingredientId: item.ingredientId,
-            ingredient,
+            name: ingredient.name,
+            storeId: validStoreId,
             totalCount: totalForDish,
-            quantities: Array<number>(count).fill(item.quantity),
-            fromDishes: [dish.name],
             manualQuantity: 0,
           });
         }
@@ -131,22 +214,24 @@ export const getAggregated = query({
     }
 
     // Add manually added ingredients.
-    const manualIngredients = list.manualIngredients || [];
     for (const { ingredientId, quantity } of manualIngredients) {
-      const existing = aggregated.get(ingredientId);
       const ingredient = ingredientMap.get(ingredientId);
       if (!ingredient) continue;
 
+      const existing = aggregated.get(ingredientId);
       if (existing) {
         existing.totalCount += quantity;
         existing.manualQuantity += quantity;
       } else {
+        const validStoreId =
+          ingredient.storeId && storeOrderMap.has(ingredient.storeId)
+            ? ingredient.storeId
+            : null;
         aggregated.set(ingredientId, {
           ingredientId,
-          ingredient,
+          name: ingredient.name,
+          storeId: validStoreId,
           totalCount: quantity,
-          quantities: [],
-          fromDishes: [],
           manualQuantity: quantity,
         });
       }
@@ -155,48 +240,35 @@ export const getAggregated = query({
     // Convert to array and add status.
     const items = Array.from(aggregated.values()).map((item) => ({
       ...item,
-      store: item.ingredient.storeId
-        ? (storeMap.get(item.ingredient.storeId) ?? null)
-        : null,
-      isExcluded: list.excludedIngredientIds.includes(item.ingredientId),
-      isChecked: list.checkedIngredientIds.includes(item.ingredientId),
+      isExcluded: excludedSet.has(item.ingredientId),
+      isChecked: checkedSet.has(item.ingredientId),
     }));
 
     // Sort by store order, then by name.
     items.sort((a, b) => {
-      const aOrder = a.store?.sortOrder ?? 999;
-      const bOrder = b.store?.sortOrder ?? 999;
+      const aOrder = a.storeId ? (storeOrderMap.get(a.storeId) ?? 999) : 999;
+      const bOrder = b.storeId ? (storeOrderMap.get(b.storeId) ?? 999) : 999;
       if (aOrder !== bOrder) return aOrder - bOrder;
-      return a.ingredient.name.localeCompare(b.ingredient.name);
+      return a.name.localeCompare(b.name);
     });
 
-    // Group by store.
-    const byStore = new Map<Id<"stores"> | null, typeof items>();
-    for (const item of items) {
-      const storeKey = item.store?._id ?? null;
-      const existing = byStore.get(storeKey) ?? [];
-      existing.push(item);
-      byStore.set(storeKey, existing);
-    }
-
-    // Enrich misc items with store details.
-    const miscItemsWithStore = list.miscItems.map((item) => ({
-      ...item,
-      store: item.storeId ? (storeMap.get(item.storeId) ?? null) : null,
-    }));
-
     return {
-      selectedDishes: list.selectedDishes.map(({ dishId, count }) => ({
-        dish: dishMap.get(dishId),
-        count,
-      })),
+      selectedDishes: list.selectedDishes.map(({ dishId, count }) => {
+        const dish = dishMap.get(dishId);
+        return {
+          dish: dish ? { _id: dish._id, name: dish.name } : null,
+          count,
+        };
+      }),
       items,
-      byStore: Array.from(byStore.entries()).map(([storeId, storeItems]) => ({
-        store: storeId ? (storeMap.get(storeId) ?? null) : null,
-        items: storeItems,
+      miscItems: list.miscItems.map((item) => ({
+        id: item.id,
+        name: item.name,
+        storeId:
+          item.storeId && storeOrderMap.has(item.storeId) ? item.storeId : null,
+        checked: item.checked,
       })),
-      miscItems: miscItemsWithStore,
-      stores: stores.sort((a, b) => a.sortOrder - b.sortOrder),
+      stores: slimStores,
     };
   },
 });
@@ -232,7 +304,9 @@ export const removeDish = mutation({
   handler: async (ctx, args) => {
     const list = await getOrCreateList(ctx, args.profileId);
     const updated = list.selectedDishes.filter((d) => d.dishId !== args.dishId);
-    await ctx.db.patch("shoppingList", list._id, { selectedDishes: updated });
+    if (updated.length !== list.selectedDishes.length) {
+      await ctx.db.patch("shoppingList", list._id, { selectedDishes: updated });
+    }
   },
 });
 
@@ -290,11 +364,14 @@ export const includeIngredient = mutation({
   args: { profileId: v.string(), ingredientId: v.id("ingredients") },
   handler: async (ctx, args) => {
     const list = await getOrCreateList(ctx, args.profileId);
-    await ctx.db.patch("shoppingList", list._id, {
-      excludedIngredientIds: list.excludedIngredientIds.filter(
-        (id) => id !== args.ingredientId
-      ),
-    });
+    const updated = list.excludedIngredientIds.filter(
+      (id) => id !== args.ingredientId
+    );
+    if (updated.length !== list.excludedIngredientIds.length) {
+      await ctx.db.patch("shoppingList", list._id, {
+        excludedIngredientIds: updated,
+      });
+    }
   },
 });
 
@@ -316,11 +393,14 @@ export const uncheckItem = mutation({
   args: { profileId: v.string(), ingredientId: v.id("ingredients") },
   handler: async (ctx, args) => {
     const list = await getOrCreateList(ctx, args.profileId);
-    await ctx.db.patch("shoppingList", list._id, {
-      checkedIngredientIds: list.checkedIngredientIds.filter(
-        (id) => id !== args.ingredientId
-      ),
-    });
+    const updated = list.checkedIngredientIds.filter(
+      (id) => id !== args.ingredientId
+    );
+    if (updated.length !== list.checkedIngredientIds.length) {
+      await ctx.db.patch("shoppingList", list._id, {
+        checkedIngredientIds: updated,
+      });
+    }
   },
 });
 
@@ -369,9 +449,12 @@ export const removeMiscItem = mutation({
   args: { profileId: v.string(), itemId: v.string() },
   handler: async (ctx, args) => {
     const list = await getOrCreateList(ctx, args.profileId);
-    await ctx.db.patch("shoppingList", list._id, {
-      miscItems: list.miscItems.filter((item) => item.id !== args.itemId),
-    });
+    const updated = list.miscItems.filter((item) => item.id !== args.itemId);
+    if (updated.length !== list.miscItems.length) {
+      await ctx.db.patch("shoppingList", list._id, {
+        miscItems: updated,
+      });
+    }
   },
 });
 
@@ -433,9 +516,11 @@ export const removeManualIngredient = mutation({
     const updated = manualIngredients.filter(
       (i) => i.ingredientId !== args.ingredientId
     );
-    await ctx.db.patch("shoppingList", list._id, {
-      manualIngredients: updated,
-    });
+    if (updated.length !== manualIngredients.length) {
+      await ctx.db.patch("shoppingList", list._id, {
+        manualIngredients: updated,
+      });
+    }
   },
 });
 
@@ -488,6 +573,15 @@ export const clear = mutation({
   args: { profileId: v.string() },
   handler: async (ctx, args) => {
     const list = await getOrCreateList(ctx, args.profileId);
+    if (
+      list.selectedDishes.length === 0 &&
+      (list.manualIngredients?.length ?? 0) === 0 &&
+      list.excludedIngredientIds.length === 0 &&
+      list.checkedIngredientIds.length === 0 &&
+      list.miscItems.length === 0
+    ) {
+      return;
+    }
     await ctx.db.patch("shoppingList", list._id, {
       selectedDishes: [],
       manualIngredients: [],

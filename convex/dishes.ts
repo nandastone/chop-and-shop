@@ -1,5 +1,6 @@
 import { v } from "convex/values";
 import { mutation, query } from "./_generated/server";
+import type { Id } from "./_generated/dataModel";
 
 // Get all dishes.
 export const list = query({
@@ -20,7 +21,7 @@ export const get = query({
   },
 });
 
-// Get dishes with their ingredient details.
+// Get dishes with their ingredient names (point-reads only referenced ingredients).
 export const listWithIngredients = query({
   args: { profileId: v.string() },
   handler: async (ctx, args) => {
@@ -28,19 +29,38 @@ export const listWithIngredients = query({
       .query("dishes")
       .withIndex("by_profile", (q) => q.eq("profileId", args.profileId))
       .collect();
-    const ingredients = await ctx.db
-      .query("ingredients")
-      .withIndex("by_profile", (q) => q.eq("profileId", args.profileId))
-      .collect();
-    const ingredientMap = new Map(ingredients.map((i) => [i._id, i]));
 
-    return dishes.map((dish) => ({
-      ...dish,
-      items: dish.items.map((item) => ({
-        ...item,
-        ingredient: ingredientMap.get(item.ingredientId),
-      })),
-    }));
+    if (dishes.length === 0) return [];
+
+    // Collect only unique ingredient IDs actually referenced by dishes.
+    const ingredientIds = new Set<Id<"ingredients">>();
+    for (const dish of dishes) {
+      for (const item of dish.items) {
+        ingredientIds.add(item.ingredientId);
+      }
+    }
+
+    const uniqueIds = Array.from(ingredientIds);
+    const ingredientDocs = await Promise.all(
+      uniqueIds.map((id) => ctx.db.get("ingredients", id))
+    );
+    const ingredientNameMap = new Map<Id<"ingredients">, string>();
+    for (let i = 0; i < uniqueIds.length; i++) {
+      const doc = ingredientDocs[i];
+      if (doc) ingredientNameMap.set(uniqueIds[i], doc.name);
+    }
+
+    return dishes
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .map((dish) => ({
+        _id: dish._id,
+        name: dish.name,
+        items: dish.items.map((item) => ({
+          ingredientId: item.ingredientId,
+          quantity: item.quantity,
+          ingredientName: ingredientNameMap.get(item.ingredientId),
+        })),
+      }));
   },
 });
 

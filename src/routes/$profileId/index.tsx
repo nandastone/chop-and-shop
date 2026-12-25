@@ -236,81 +236,134 @@ function ShoppingListPage() {
 
             {/* Render all stores (in order) plus "Other" for no-store items. */}
             <div className="print-list">
-              {[...data.stores, null].map((store) => {
-                const storeId = store?._id || null;
+              {(() => {
+                const ingredientsByStore = new Map<
+                  Id<"stores"> | null,
+                  typeof data.items
+                >();
+                for (const item of data.items) {
+                  const key = item.storeId;
+                  const bucket = ingredientsByStore.get(key);
+                  if (bucket) bucket.push(item);
+                  else ingredientsByStore.set(key, [item]);
+                }
 
-                // Get dish ingredients for this store.
-                const storeIngredients =
-                  data.byStore.find(
-                    (s) => (s.store?._id || null) === storeId
-                  )?.items || [];
+                const miscByStore = new Map<
+                  Id<"stores"> | null,
+                  typeof data.miscItems
+                >();
+                for (const item of data.miscItems) {
+                  const key = item.storeId;
+                  const bucket = miscByStore.get(key);
+                  if (bucket) bucket.push(item);
+                  else miscByStore.set(key, [item]);
+                }
 
-                // Get misc items for this store.
-                const storeMiscItems = data.miscItems.filter(
-                  (item) => (item.storeId || null) === storeId
-                );
+                return [...data.stores, null].map((store) => {
+                  const storeId = store?._id ?? null;
+                  const storeIngredients =
+                    ingredientsByStore.get(storeId) ?? [];
+                  const storeMiscItems = miscByStore.get(storeId) ?? [];
 
-                if (storeIngredients.length === 0 && storeMiscItems.length === 0) return null;
+                  if (
+                    storeIngredients.length === 0 &&
+                    storeMiscItems.length === 0
+                  ) {
+                    return null;
+                  }
 
-                const storeColor = store?.color;
+                  const storeColor = store?.color;
 
-                return (
-                  <div key={storeId || "no-store"} className="mb-4 store-section">
+                  return (
                     <div
-                      className="store-header mb-2 flex items-center gap-2"
-                      style={{
-                        backgroundColor: storeColor ? `${storeColor}20` : undefined,
-                        color: storeColor || undefined,
-                      }}
+                      key={storeId || "no-store"}
+                      className="mb-4 store-section"
                     >
-                      {storeColor && (
-                        <span
-                          className="w-3 h-3 rounded-full flex-shrink-0"
-                          style={{ backgroundColor: storeColor }}
-                        />
-                      )}
-                      {store?.name || "Other"}
-                    </div>
-                    <div className="space-y-1">
-                      {storeIngredients.map((item) => (
-                        <ShoppingItem
-                          key={item.ingredientId}
-                          item={item}
-                          onToggle={() =>
-                            item.isChecked
-                              ? uncheckItem({ profileId, ingredientId: item.ingredientId })
-                              : checkItem({ profileId, ingredientId: item.ingredientId })
-                          }
-                          onToggleExclude={() =>
-                            item.isExcluded
-                              ? includeIngredient({ profileId, ingredientId: item.ingredientId })
-                              : excludeIngredient({ profileId, ingredientId: item.ingredientId })
-                          }
-                          onIncrement={() =>
-                            addManualIngredient({ profileId, ingredientId: item.ingredientId, quantity: 1 })
-                          }
-                          onDecrement={() => {
-                            const newQty = item.manualQuantity - 1;
-                            if (newQty <= 0) {
-                              removeManualIngredient({ profileId, ingredientId: item.ingredientId });
-                            } else {
-                              setManualIngredientQuantity({ profileId, ingredientId: item.ingredientId, quantity: newQty });
+                      <div
+                        className="store-header mb-2 flex items-center gap-2"
+                        style={{
+                          backgroundColor: storeColor
+                            ? `${storeColor}20`
+                            : undefined,
+                          color: storeColor || undefined,
+                        }}
+                      >
+                        {storeColor && (
+                          <span
+                            className="w-3 h-3 rounded-full flex-shrink-0"
+                            style={{ backgroundColor: storeColor }}
+                          />
+                        )}
+                        {store?.name || "Other"}
+                      </div>
+                      <div className="space-y-1">
+                        {storeIngredients.map((item) => (
+                          <ShoppingItem
+                            key={item.ingredientId}
+                            item={item}
+                            onToggle={() =>
+                              item.isChecked
+                                ? uncheckItem({
+                                    profileId,
+                                    ingredientId: item.ingredientId,
+                                  })
+                                : checkItem({
+                                    profileId,
+                                    ingredientId: item.ingredientId,
+                                  })
                             }
-                          }}
-                        />
-                      ))}
-                      {storeMiscItems.map((item) => (
-                        <MiscItemComponent
-                          key={item.id}
-                          item={item}
-                          onToggle={() => toggleMiscItem({ profileId, itemId: item.id })}
-                          onRemove={() => removeMiscItem({ profileId, itemId: item.id })}
-                        />
-                      ))}
+                            onToggleExclude={() =>
+                              item.isExcluded
+                                ? includeIngredient({
+                                    profileId,
+                                    ingredientId: item.ingredientId,
+                                  })
+                                : excludeIngredient({
+                                    profileId,
+                                    ingredientId: item.ingredientId,
+                                  })
+                            }
+                            onIncrement={() =>
+                              addManualIngredient({
+                                profileId,
+                                ingredientId: item.ingredientId,
+                                quantity: 1,
+                              })
+                            }
+                            onDecrement={() => {
+                              const newQty = item.manualQuantity - 1;
+                              if (newQty <= 0) {
+                                removeManualIngredient({
+                                  profileId,
+                                  ingredientId: item.ingredientId,
+                                });
+                              } else {
+                                setManualIngredientQuantity({
+                                  profileId,
+                                  ingredientId: item.ingredientId,
+                                  quantity: newQty,
+                                });
+                              }
+                            }}
+                          />
+                        ))}
+                        {storeMiscItems.map((item) => (
+                          <MiscItemComponent
+                            key={item.id}
+                            item={item}
+                            onToggle={() =>
+                              toggleMiscItem({ profileId, itemId: item.id })
+                            }
+                            onRemove={() =>
+                              removeMiscItem({ profileId, itemId: item.id })
+                            }
+                          />
+                        ))}
+                      </div>
                     </div>
-                  </div>
-                );
-              })}
+                  );
+                });
+              })()}
             </div>
           </section>
 
@@ -342,10 +395,9 @@ function ShoppingItem({
   onDecrement,
 }: {
   item: {
-    ingredient: { name: string };
+    name: string;
     totalCount: number;
     manualQuantity: number;
-    fromDishes: Array<string>;
     isChecked: boolean;
     isExcluded: boolean;
   };
@@ -375,7 +427,7 @@ function ShoppingItem({
           isDimmed ? "line-through text-stone-400" : "text-stone-700"
         }`}
       >
-        {item.ingredient.name}
+        {item.name}
         {item.totalCount > 1 && (
           <span className={isDimmed ? "text-stone-400" : "text-coral-500"}> ({item.totalCount})</span>
         )}

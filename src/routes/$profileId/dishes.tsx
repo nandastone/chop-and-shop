@@ -28,9 +28,11 @@ function DishesPage() {
     shoppingList.selectedDishes.map((d: { dishId: Id<"dishes">; count: number }) => [d.dishId, d.count])
   );
 
-  const filteredDishes = dishes
-    .filter((dish) => dish.name.toLowerCase().includes(search.toLowerCase()))
-    .sort((a, b) => a.name.localeCompare(b.name));
+  const filteredDishes = search
+    ? dishes.filter((dish) =>
+        dish.name.toLowerCase().includes(search.toLowerCase())
+      )
+    : dishes;
 
   return (
     <main className="p-4">
@@ -83,7 +85,7 @@ function DishCard({
     items: Array<{
       ingredientId: string;
       quantity: number;
-      ingredient?: { name: string } | undefined;
+      ingredientName?: string;
     }>;
   };
   listCount: number;
@@ -187,7 +189,7 @@ function DishCard({
                   : "bg-warm-100 text-stone-600"
               }`}
             >
-              {item.ingredient?.name || "Unknown"}
+              {item.ingredientName || "Unknown"}
             </span>
           ))}
           {!expanded && hiddenCount > 0 && (

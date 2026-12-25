@@ -40,21 +40,9 @@ export const Route = createFileRoute("/$profileId/stores")({
 
 function StoresPage() {
   const profileId = useProfileId();
-  const { data: stores } = useSuspenseQuery(convexQuery(api.stores.list, { profileId }));
-  const { data: ingredients } = useSuspenseQuery(
-    convexQuery(api.ingredients.list, { profileId })
+  const { data: stores } = useSuspenseQuery(
+    convexQuery(api.stores.listWithCounts, { profileId })
   );
-
-  // Count ingredients per store.
-  const ingredientCountByStore = new Map<string, number>();
-  for (const ing of ingredients) {
-    if (ing.storeId) {
-      ingredientCountByStore.set(
-        ing.storeId,
-        (ingredientCountByStore.get(ing.storeId) || 0) + 1
-      );
-    }
-  }
 
   const createStore = useMutation(api.stores.create);
   const updateStore = useMutation(api.stores.update);
@@ -602,12 +590,12 @@ function StoresPage() {
                     <span className="font-medium text-stone-700 block truncate">
                       {store.name}
                     </span>
-                    {(ingredientCountByStore.get(store._id) || 0) > 0 && (
+                    {store.ingredientCount > 0 && (
                       <div className="flex items-center gap-1 text-xs text-stone-400 mt-0.5">
                         <Package className="w-3 h-3" />
                         <span>
-                          {ingredientCountByStore.get(store._id)} ingredient
-                          {ingredientCountByStore.get(store._id) !== 1 ? "s" : ""}
+                          {store.ingredientCount} ingredient
+                          {store.ingredientCount !== 1 ? "s" : ""}
                         </span>
                       </div>
                     )}

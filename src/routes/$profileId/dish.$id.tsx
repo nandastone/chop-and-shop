@@ -29,7 +29,7 @@ function EditDishPage() {
     convexQuery(api.ingredients.list, { profileId })
   );
   const { data: stores } = useSuspenseQuery(
-    convexQuery(api.stores.list, { profileId })
+    convexQuery(api.stores.listSummary, { profileId })
   );
 
   const updateDish = useMutation(api.dishes.update);

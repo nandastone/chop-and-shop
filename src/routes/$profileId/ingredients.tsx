@@ -29,7 +29,7 @@ function IngredientsPage() {
     convexQuery(api.ingredients.list, { profileId })
   );
   const { data: stores } = useSuspenseQuery(
-    convexQuery(api.stores.list, { profileId })
+    convexQuery(api.stores.listSummary, { profileId })
   );
   const { data: shoppingList } = useSuspenseQuery(
     convexQuery(api.shoppingList.get, { profileId })

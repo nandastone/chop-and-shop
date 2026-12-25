@@ -7,7 +7,7 @@ export const list = query({
   handler: async (ctx, args) => {
     return await ctx.db
       .query("ingredients")
-      .withIndex("by_profile", (q) => q.eq("profileId", args.profileId))
+      .withIndex("by_profile_and_store", (q) => q.eq("profileId", args.profileId))
       .collect();
   },
 });
@@ -18,7 +18,7 @@ export const search = query({
   handler: async (ctx, args) => {
     const all = await ctx.db
       .query("ingredients")
-      .withIndex("by_profile", (q) => q.eq("profileId", args.profileId))
+      .withIndex("by_profile_and_store", (q) => q.eq("profileId", args.profileId))
       .collect();
     if (!args.query) return all;
     const lower = args.query.toLowerCase();
@@ -37,7 +37,7 @@ export const create = mutation({
     // Check for duplicate name (case-insensitive).
     const existing = await ctx.db
       .query("ingredients")
-      .withIndex("by_profile", (q) => q.eq("profileId", args.profileId))
+      .withIndex("by_profile_and_store", (q) => q.eq("profileId", args.profileId))
       .collect();
     const nameLower = args.name.toLowerCase().trim();
     const duplicate = existing.find(
@@ -67,7 +67,7 @@ export const update = mutation({
     // Check for duplicate name (case-insensitive), excluding self.
     const existing = await ctx.db
       .query("ingredients")
-      .withIndex("by_profile", (q) => q.eq("profileId", args.profileId))
+      .withIndex("by_profile_and_store", (q) => q.eq("profileId", args.profileId))
       .collect();
     const nameLower = args.name.toLowerCase().trim();
     const duplicate = existing.find(
@@ -93,14 +93,16 @@ export const remove = mutation({
       .query("dishes")
       .withIndex("by_profile", (q) => q.eq("profileId", args.profileId))
       .collect();
+    const ops: Array<Promise<void>> = [];
     for (const dish of dishes) {
       const filtered = dish.items.filter(
         (item) => item.ingredientId !== args.id
       );
       if (filtered.length !== dish.items.length) {
-        await ctx.db.patch("dishes", dish._id, { items: filtered });
+        ops.push(ctx.db.patch("dishes", dish._id, { items: filtered }));
       }
     }
-    await ctx.db.delete("ingredients", args.id);
+    ops.push(ctx.db.delete("ingredients", args.id));
+    await Promise.all(ops);
   },
 });
