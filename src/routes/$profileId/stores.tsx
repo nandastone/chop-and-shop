@@ -1,5 +1,3 @@
-import { convexQuery } from "@convex-dev/react-query";
-import { useSuspenseQuery } from "@tanstack/react-query";
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { useMutation } from "convex/react";
 import {
@@ -17,6 +15,7 @@ import {
 import { useRef, useState } from "react";
 import { ConfirmModal, Modal } from "~/components/Modal";
 import { useProfileId } from "~/contexts/ProfileContext";
+import { useWarmQuery } from "~/lib/convexWarmQuery";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 
@@ -40,9 +39,7 @@ export const Route = createFileRoute("/$profileId/stores")({
 
 function StoresPage() {
   const profileId = useProfileId();
-  const { data: stores } = useSuspenseQuery(
-    convexQuery(api.stores.listWithCounts, { profileId })
-  );
+  const stores = useWarmQuery(api.stores.listWithCounts, { profileId });
 
   const createStore = useMutation(api.stores.create);
   const updateStore = useMutation(api.stores.update);
@@ -71,6 +68,19 @@ function StoresPage() {
 
   const newImageInputRef = useRef<HTMLInputElement>(null);
   const editImageInputRef = useRef<HTMLInputElement>(null);
+
+  if (!stores) {
+    return (
+      <main className="p-4">
+        <div className="flex items-center justify-between mb-6">
+          <div>
+            <h1 className="text-2xl font-bold text-stone-800">Stores</h1>
+            <p className="text-sm text-stone-500">Manage where you shop</p>
+          </div>
+        </div>
+      </main>
+    );
+  }
 
   // Resize image to max dimensions while maintaining aspect ratio.
   const resizeImage = (file: File, maxSize: number): Promise<Blob> => {

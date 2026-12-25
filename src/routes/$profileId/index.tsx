@@ -1,5 +1,3 @@
-import { convexQuery } from "@convex-dev/react-query";
-import { useSuspenseQuery } from "@tanstack/react-query";
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { useMutation } from "convex/react";
 import {
@@ -15,6 +13,7 @@ import {
 import { useState } from "react";
 import { ConfirmModal } from "~/components/Modal";
 import { useProfileId } from "~/contexts/ProfileContext";
+import { useWarmQuery } from "~/lib/convexWarmQuery";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 
@@ -24,9 +23,7 @@ export const Route = createFileRoute("/$profileId/")({
 
 function ShoppingListPage() {
   const profileId = useProfileId();
-  const { data } = useSuspenseQuery(
-    convexQuery(api.shoppingList.getAggregated, { profileId })
-  );
+  const data = useWarmQuery(api.shoppingList.getAggregated, { profileId });
 
   const removeDish = useMutation(api.shoppingList.removeDish);
   const addDish = useMutation(api.shoppingList.addDish);
@@ -60,6 +57,16 @@ function ShoppingListPage() {
     });
   };
 
+
+  if (!data) {
+    return (
+      <main className="p-4">
+        <div className="flex items-center justify-between mb-4">
+          <h1 className="text-2xl font-bold text-stone-800">Shopping List</h1>
+        </div>
+      </main>
+    );
+  }
 
   // Calculate progress (exclude "have it" items from count).
   // activeItems = ingredient items that are not excluded (marked as "have it at home").

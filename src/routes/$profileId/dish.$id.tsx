@@ -1,5 +1,3 @@
-import { convexQuery } from "@convex-dev/react-query";
-import { useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useMutation } from "convex/react";
 import { ArrowLeft, Package, Plus, Trash2 } from "lucide-react";
@@ -10,6 +8,7 @@ import { IngredientCard } from "~/components/IngredientCard";
 import { ConfirmModal } from "~/components/Modal";
 import { SearchInput } from "~/components/SearchInput";
 import { useProfileId } from "~/contexts/ProfileContext";
+import { useWarmQuery } from "~/lib/convexWarmQuery";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 
@@ -22,15 +21,9 @@ function EditDishPage() {
   const { id } = Route.useParams();
   const navigate = useNavigate();
 
-  const { data: dish } = useSuspenseQuery(
-    convexQuery(api.dishes.get, { id: id as Id<"dishes"> })
-  );
-  const { data: allIngredients } = useSuspenseQuery(
-    convexQuery(api.ingredients.list, { profileId })
-  );
-  const { data: stores } = useSuspenseQuery(
-    convexQuery(api.stores.listSummary, { profileId })
-  );
+  const dish = useWarmQuery(api.dishes.get, { id: id as Id<"dishes"> });
+  const allIngredients = useWarmQuery(api.ingredients.list, { profileId });
+  const stores = useWarmQuery(api.stores.listSummary, { profileId });
 
   const updateDish = useMutation(api.dishes.update);
   const deleteDish = useMutation(api.dishes.remove);
@@ -50,7 +43,9 @@ function EditDishPage() {
   const initialIngredientIds = useRef<Set<Id<"ingredients">> | null>(null);
 
   useEffect(() => {
-    if (!dish || initializedDishId.current === dish._id) return;
+    if (!dish || !allIngredients || initializedDishId.current === dish._id) {
+      return;
+    }
     initializedDishId.current = dish._id;
     setName(dish.name);
     const ingredientMap = new Map(allIngredients.map((i) => [i._id, i.name]));
@@ -90,6 +85,16 @@ function EditDishPage() {
       return next;
     });
   };
+
+  if (dish === undefined || !allIngredients || !stores) {
+    return (
+      <main className="p-4 pb-24">
+        <div className="flex items-center gap-3 mb-6">
+          <h1 className="text-xl font-bold text-stone-800 flex-1">Edit Dish</h1>
+        </div>
+      </main>
+    );
+  }
 
   if (!dish) {
     return (

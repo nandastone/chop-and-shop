@@ -1,5 +1,3 @@
-import { convexQuery } from "@convex-dev/react-query";
-import { useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useMutation } from "convex/react";
 import { ArrowLeft, Package, Plus } from "lucide-react";
@@ -9,6 +7,7 @@ import { AddIngredientModal } from "~/components/AddIngredientModal";
 import { IngredientCard } from "~/components/IngredientCard";
 import { SearchInput } from "~/components/SearchInput";
 import { useProfileId } from "~/contexts/ProfileContext";
+import { useWarmQuery } from "~/lib/convexWarmQuery";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 
@@ -19,12 +18,8 @@ export const Route = createFileRoute("/$profileId/dish/new")({
 function NewDishPage() {
   const profileId = useProfileId();
   const navigate = useNavigate();
-  const { data: allIngredients } = useSuspenseQuery(
-    convexQuery(api.ingredients.list, { profileId })
-  );
-  const { data: stores } = useSuspenseQuery(
-    convexQuery(api.stores.listSummary, { profileId })
-  );
+  const allIngredients = useWarmQuery(api.ingredients.list, { profileId });
+  const stores = useWarmQuery(api.stores.listSummary, { profileId });
 
   const createDish = useMutation(api.dishes.create);
   const createIngredient = useMutation(api.ingredients.create);
@@ -109,6 +104,16 @@ function NewDishPage() {
       return next;
     });
   };
+
+  if (!allIngredients || !stores) {
+    return (
+      <main className="p-4 pb-24">
+        <div className="flex items-center gap-3 mb-6">
+          <h1 className="text-xl font-bold text-stone-800">New Dish</h1>
+        </div>
+      </main>
+    );
+  }
 
   const filteredIngredients = allIngredients
     .filter((ing) => ing.name.toLowerCase().includes(searchQuery.toLowerCase()))

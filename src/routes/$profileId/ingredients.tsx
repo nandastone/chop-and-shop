@@ -1,5 +1,3 @@
-import { convexQuery } from "@convex-dev/react-query";
-import { useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useMutation } from "convex/react";
 import { Package, Pencil, Plus, Trash2 } from "lucide-react";
@@ -10,6 +8,7 @@ import { IngredientCard } from "~/components/IngredientCard";
 import { ConfirmModal, Modal } from "~/components/Modal";
 import { SearchInput } from "~/components/SearchInput";
 import { useProfileId } from "~/contexts/ProfileContext";
+import { useWarmQuery } from "~/lib/convexWarmQuery";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 
@@ -25,15 +24,9 @@ function IngredientsPage() {
   const { store: storeFilter } = Route.useSearch();
   const navigate = useNavigate();
 
-  const { data: ingredients } = useSuspenseQuery(
-    convexQuery(api.ingredients.list, { profileId })
-  );
-  const { data: stores } = useSuspenseQuery(
-    convexQuery(api.stores.listSummary, { profileId })
-  );
-  const { data: shoppingList } = useSuspenseQuery(
-    convexQuery(api.shoppingList.get, { profileId })
-  );
+  const ingredients = useWarmQuery(api.ingredients.list, { profileId });
+  const stores = useWarmQuery(api.stores.listSummary, { profileId });
+  const shoppingList = useWarmQuery(api.shoppingList.get, { profileId });
 
   const createIngredient = useMutation(api.ingredients.create);
   const updateIngredient = useMutation(api.ingredients.update);
@@ -74,6 +67,16 @@ function IngredientsPage() {
   const [deleteConfirm, setDeleteConfirm] = useState<Id<"ingredients"> | null>(
     null
   );
+
+  if (!ingredients || !stores || !shoppingList) {
+    return (
+      <main className="p-4 pb-24">
+        <div className="flex items-center justify-between mb-4">
+          <h1 className="text-2xl font-bold text-stone-800">Ingredients</h1>
+        </div>
+      </main>
+    );
+  }
 
   // Real-time duplicate detection for edit modal (excluding self).
   const editDuplicate =

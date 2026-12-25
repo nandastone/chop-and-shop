@@ -2,16 +2,13 @@ import {
   HeadContent,
   Outlet,
   Scripts,
-  createRootRouteWithContext,
+  createRootRoute,
 } from "@tanstack/react-router";
 import { Toaster } from "sonner";
 import appCss from "~/styles/app.css?url";
 import type * as React from "react";
-import type { QueryClient } from "@tanstack/react-query";
 
-export const Route = createRootRouteWithContext<{
-  queryClient: QueryClient;
-}>()({
+export const Route = createRootRoute({
   head: () => ({
     meta: [
       { charSet: "utf-8" },

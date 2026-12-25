@@ -1,11 +1,10 @@
-import { convexQuery } from "@convex-dev/react-query";
-import { useSuspenseQuery } from "@tanstack/react-query";
 import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useMutation } from "convex/react";
 import { ChefHat, Minus, Pencil, Plus } from "lucide-react";
 import { useState } from "react";
 import { SearchInput } from "~/components/SearchInput";
 import { useProfileId } from "~/contexts/ProfileContext";
+import { useWarmQuery } from "~/lib/convexWarmQuery";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 
@@ -15,13 +14,22 @@ export const Route = createFileRoute("/$profileId/dishes")({
 
 function DishesPage() {
   const profileId = useProfileId();
-  const { data: dishes } = useSuspenseQuery(
-    convexQuery(api.dishes.listWithIngredients, { profileId })
-  );
-  const { data: shoppingList } = useSuspenseQuery(
-    convexQuery(api.shoppingList.get, { profileId })
-  );
+  const dishes = useWarmQuery(api.dishes.listWithIngredients, { profileId });
+  const shoppingList = useWarmQuery(api.shoppingList.get, { profileId });
   const [search, setSearch] = useState("");
+
+  if (!dishes || !shoppingList) {
+    return (
+      <main className="p-4">
+        <div className="flex items-center justify-between mb-6">
+          <div>
+            <h1 className="text-2xl font-bold text-stone-800">Dishes</h1>
+            <p className="text-sm text-stone-500">Your meal library</p>
+          </div>
+        </div>
+      </main>
+    );
+  }
 
   // Build a map of dish ID -> count in shopping list.
   const dishCounts = new Map<Id<"dishes">, number>(
