@@ -11,7 +11,8 @@
     "build": "vite build",
     "start": "node .output/server/index.mjs",
     "format": "prettier --write .",
-    "lint": "tsc --noEmit && tsc -p convex/tsconfig.json --noEmit && eslint . --report-unused-disable-directives --max-warnings 0"
+    "lint": "tsc --noEmit && tsc -p convex/tsconfig.json --noEmit && eslint . --report-unused-disable-directives --max-warnings 0",
+    "test": "node --test --test-concurrency=2 tests/*.test.ts"
   },
   "dependencies": {
     "@tanstack/react-router": "^1.170.46",
