@@ -1,16 +1,23 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useMutation } from "convex/react";
-import { ArrowLeft, Package, Plus, Trash2 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
-import { toast } from "sonner";
-import { AddIngredientModal } from "~/components/AddIngredientModal";
+import { Suspense, lazy, useEffect, useRef, useState } from "react";
+import { ArrowLeft, Package, Plus, Trash2 } from "~/components/Icons";
 import { IngredientCard } from "~/components/IngredientCard";
-import { ConfirmModal } from "~/components/Modal";
 import { SearchInput } from "~/components/SearchInput";
 import { useProfileId } from "~/contexts/ProfileContext";
 import { useWarmQuery } from "~/lib/convexWarmQuery";
+import { toast } from "~/lib/toastStore";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
+
+const AddIngredientModal = lazy(() =>
+  import("~/components/AddIngredientModal").then((m) => ({
+    default: m.AddIngredientModal,
+  }))
+);
+const ConfirmModal = lazy(() =>
+  import("~/components/Modal").then((m) => ({ default: m.ConfirmModal }))
+);
 
 export const Route = createFileRoute("/$profileId/dish/$id")({
   component: EditDishPage,
@@ -310,24 +317,28 @@ function EditDishPage() {
 
       {/* Delete confirmation modal. */}
       {showDeleteConfirm && (
-        <ConfirmModal
-          title="Delete Dish?"
-          message={`Are you sure you want to delete "${name}"? This action cannot be undone.`}
-          confirmLabel="Delete"
-          onClose={() => setShowDeleteConfirm(false)}
-          onConfirm={handleDelete}
-        />
+        <Suspense fallback={null}>
+          <ConfirmModal
+            title="Delete Dish?"
+            message={`Are you sure you want to delete "${name}"? This action cannot be undone.`}
+            confirmLabel="Delete"
+            onClose={() => setShowDeleteConfirm(false)}
+            onConfirm={handleDelete}
+          />
+        </Suspense>
       )}
 
       {/* Add ingredient modal. */}
       {showAddModal && (
-        <AddIngredientModal
-          initialName={searchQuery}
-          ingredients={allIngredients}
-          stores={stores}
-          onClose={() => setShowAddModal(false)}
-          onSubmit={handleCreateIngredient}
-        />
+        <Suspense fallback={null}>
+          <AddIngredientModal
+            initialName={searchQuery}
+            ingredients={allIngredients}
+            stores={stores}
+            onClose={() => setShowAddModal(false)}
+            onSubmit={handleCreateIngredient}
+          />
+        </Suspense>
       )}
     </main>
   );

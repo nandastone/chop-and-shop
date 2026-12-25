@@ -4,7 +4,7 @@ import {
   Scripts,
   createRootRoute,
 } from "@tanstack/react-router";
-import { Toaster } from "sonner";
+import { Toaster } from "~/components/Toaster";
 import appCss from "~/styles/app.css?url";
 import type * as React from "react";
 
@@ -45,7 +45,7 @@ function RootComponent() {
   return (
     <RootDocument>
       <Outlet />
-      <Toaster position="top-center" richColors />
+      <Toaster />
     </RootDocument>
   );
 }

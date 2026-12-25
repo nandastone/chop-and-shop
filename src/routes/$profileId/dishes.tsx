@@ -1,7 +1,7 @@
 import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useMutation } from "convex/react";
-import { ChefHat, Minus, Pencil, Plus } from "lucide-react";
 import { useState } from "react";
+import { ChefHat, Minus, Pencil, Plus } from "~/components/Icons";
 import { SearchInput } from "~/components/SearchInput";
 import { useProfileId } from "~/contexts/ProfileContext";
 import { useWarmQuery } from "~/lib/convexWarmQuery";

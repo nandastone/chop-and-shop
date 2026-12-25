@@ -1,4 +1,4 @@
-import { Package } from "lucide-react";
+import { Package } from "~/components/Icons";
 import { QuantityStepper } from "./QuantityStepper";
 
 // Grid-style ingredient card with tap-to-add and inline stepper.

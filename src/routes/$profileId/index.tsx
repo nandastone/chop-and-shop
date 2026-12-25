@@ -1,5 +1,6 @@
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { useMutation } from "convex/react";
+import { Suspense, lazy, useState } from "react";
 import {
   Check,
   Home,
@@ -9,13 +10,15 @@ import {
   ShoppingCart,
   Trash2,
   X,
-} from "lucide-react";
-import { useState } from "react";
-import { ConfirmModal } from "~/components/Modal";
+} from "~/components/Icons";
 import { useProfileId } from "~/contexts/ProfileContext";
 import { useWarmQuery } from "~/lib/convexWarmQuery";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
+
+const ConfirmModal = lazy(() =>
+  import("~/components/Modal").then((m) => ({ default: m.ConfirmModal }))
+);
 
 export const Route = createFileRoute("/$profileId/")({
   component: ShoppingListPage,
@@ -379,16 +382,18 @@ function ShoppingListPage() {
 
       {/* Clear confirmation modal. */}
       {showClearConfirm && (
-        <ConfirmModal
-          title="Clear List?"
-          message="This will remove all dishes and items from your shopping list."
-          confirmLabel="Clear"
-          onClose={() => setShowClearConfirm(false)}
-          onConfirm={() => {
-            clearList({ profileId });
-            setShowClearConfirm(false);
-          }}
-        />
+        <Suspense fallback={null}>
+          <ConfirmModal
+            title="Clear List?"
+            message="This will remove all dishes and items from your shopping list."
+            confirmLabel="Clear"
+            onClose={() => setShowClearConfirm(false)}
+            onConfirm={() => {
+              clearList({ profileId });
+              setShowClearConfirm(false);
+            }}
+          />
+        </Suspense>
       )}
     </main>
   );

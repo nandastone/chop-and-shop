@@ -1,15 +1,20 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useMutation } from "convex/react";
-import { ArrowLeft, Package, Plus } from "lucide-react";
-import { useState } from "react";
-import { toast } from "sonner";
-import { AddIngredientModal } from "~/components/AddIngredientModal";
+import { Suspense, lazy, useState } from "react";
+import { ArrowLeft, Package, Plus } from "~/components/Icons";
 import { IngredientCard } from "~/components/IngredientCard";
 import { SearchInput } from "~/components/SearchInput";
 import { useProfileId } from "~/contexts/ProfileContext";
 import { useWarmQuery } from "~/lib/convexWarmQuery";
+import { toast } from "~/lib/toastStore";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
+
+const AddIngredientModal = lazy(() =>
+  import("~/components/AddIngredientModal").then((m) => ({
+    default: m.AddIngredientModal,
+  }))
+);
 
 export const Route = createFileRoute("/$profileId/dish/new")({
   component: NewDishPage,
@@ -221,13 +226,15 @@ function NewDishPage() {
 
       {/* Add ingredient modal. */}
       {showAddModal && (
-        <AddIngredientModal
-          initialName={searchQuery}
-          ingredients={allIngredients}
-          stores={stores}
-          onClose={() => setShowAddModal(false)}
-          onSubmit={handleCreateIngredient}
-        />
+        <Suspense fallback={null}>
+          <AddIngredientModal
+            initialName={searchQuery}
+            ingredients={allIngredients}
+            stores={stores}
+            onClose={() => setShowAddModal(false)}
+            onSubmit={handleCreateIngredient}
+          />
+        </Suspense>
       )}
     </main>
   );

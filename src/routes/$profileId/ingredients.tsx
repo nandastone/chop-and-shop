@@ -1,16 +1,28 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useMutation } from "convex/react";
-import { Package, Pencil, Plus, Trash2 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
-import { toast } from "sonner";
-import { AddIngredientModal } from "~/components/AddIngredientModal";
+import { Suspense, lazy, useEffect, useRef, useState } from "react";
+import { Package, Pencil, Plus } from "~/components/Icons";
 import { IngredientCard } from "~/components/IngredientCard";
-import { ConfirmModal, Modal } from "~/components/Modal";
 import { SearchInput } from "~/components/SearchInput";
 import { useProfileId } from "~/contexts/ProfileContext";
 import { useWarmQuery } from "~/lib/convexWarmQuery";
+import { toast } from "~/lib/toastStore";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
+
+const AddIngredientModal = lazy(() =>
+  import("~/components/AddIngredientModal").then((m) => ({
+    default: m.AddIngredientModal,
+  }))
+);
+const EditIngredientModal = lazy(() =>
+  import("~/components/EditIngredientModal").then((m) => ({
+    default: m.EditIngredientModal,
+  }))
+);
+const ConfirmModal = lazy(() =>
+  import("~/components/Modal").then((m) => ({ default: m.ConfirmModal }))
+);
 
 export const Route = createFileRoute("/$profileId/ingredients")({
   component: IngredientsPage,
@@ -78,16 +90,6 @@ function IngredientsPage() {
     );
   }
 
-  // Real-time duplicate detection for edit modal (excluding self).
-  const editDuplicate =
-    editingIngredient && editingIngredient.name.trim()
-      ? ingredients.find(
-          (i) =>
-            i._id !== editingIngredient.id &&
-            i.name.toLowerCase() === editingIngredient.name.trim().toLowerCase()
-        )
-      : null;
-
   // Build a map of manual ingredient quantities.
   const manualQuantities = new Map<Id<"ingredients">, number>(
     (shoppingList.manualIngredients || []).map(
@@ -133,18 +135,22 @@ function IngredientsPage() {
     toast.success(`Added "${name}"`);
   };
 
-  const handleUpdate = async () => {
-    if (!editingIngredient || !editingIngredient.name.trim() || editDuplicate)
-      return;
-
+  const handleUpdate = async ({
+    id,
+    name,
+    storeId,
+  }: {
+    id: Id<"ingredients">;
+    name: string;
+    storeId?: Id<"stores">;
+  }) => {
     await updateIngredient({
       profileId,
-      id: editingIngredient.id,
-      name: editingIngredient.name.trim(),
-      storeId: editingIngredient.storeId,
+      id,
+      name,
+      storeId,
     });
     toast.success("Ingredient updated");
-    setEditingIngredient(null);
   };
 
   const handleDelete = async (id: Id<"ingredients">) => {
@@ -289,103 +295,42 @@ function IngredientsPage() {
 
       {/* Add modal. */}
       {showAddModal && (
-        <AddIngredientModal
-          initialName={search}
-          ingredients={ingredients}
-          stores={stores}
-          onClose={() => setShowAddModal(false)}
-          onSubmit={handleCreate}
-        />
+        <Suspense fallback={null}>
+          <AddIngredientModal
+            initialName={search}
+            ingredients={ingredients}
+            stores={stores}
+            onClose={() => setShowAddModal(false)}
+            onSubmit={handleCreate}
+          />
+        </Suspense>
       )}
 
       {/* Edit modal. */}
       {editingIngredient && (
-        <Modal
-          onClose={() => setEditingIngredient(null)}
-          title="Edit Ingredient"
-        >
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              handleUpdate();
-            }}
-          >
-            <input
-              type="text"
-              value={editingIngredient.name}
-              onChange={(e) =>
-                setEditingIngredient({
-                  ...editingIngredient,
-                  name: e.target.value,
-                })
-              }
-              placeholder="Ingredient name"
-              className={`input mb-3 ${editDuplicate ? "border-red-500" : ""}`}
-              autoFocus
-            />
-            {editDuplicate && (
-              <p className="text-red-500 text-sm mb-3 -mt-2">
-                "{editDuplicate.name}" already exists silly billy
-              </p>
-            )}
-            <select
-              value={editingIngredient.storeId || ""}
-              onChange={(e) =>
-                setEditingIngredient({
-                  ...editingIngredient,
-                  storeId: e.target.value
-                    ? (e.target.value as Id<"stores">)
-                    : undefined,
-                })
-              }
-              className="input mb-4"
-            >
-              <option value="">No store</option>
-              {stores.map((store) => (
-                <option key={store._id} value={store._id}>
-                  {store.name}
-                </option>
-              ))}
-            </select>
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setDeleteConfirm(editingIngredient.id);
-                  setEditingIngredient(null);
-                }}
-                className="p-2.5 rounded-xl text-red-500 hover:bg-red-50"
-              >
-                <Trash2 className="w-5 h-5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setEditingIngredient(null)}
-                className="flex-1 btn-secondary"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={!editingIngredient.name.trim() || !!editDuplicate}
-                className="flex-1 btn-primary"
-              >
-                Save
-              </button>
-            </div>
-          </form>
-        </Modal>
+        <Suspense fallback={null}>
+          <EditIngredientModal
+            ingredient={editingIngredient}
+            ingredients={ingredients}
+            stores={stores}
+            onClose={() => setEditingIngredient(null)}
+            onSave={handleUpdate}
+            onRequestDelete={(id) => setDeleteConfirm(id)}
+          />
+        </Suspense>
       )}
 
       {/* Delete confirmation. */}
       {deleteConfirm && (
-        <ConfirmModal
-          title="Delete Ingredient?"
-          message="This will remove the ingredient from all dishes that use it."
-          confirmLabel="Delete"
-          onClose={() => setDeleteConfirm(null)}
-          onConfirm={() => handleDelete(deleteConfirm)}
-        />
+        <Suspense fallback={null}>
+          <ConfirmModal
+            title="Delete Ingredient?"
+            message="This will remove the ingredient from all dishes that use it."
+            confirmLabel="Delete"
+            onClose={() => setDeleteConfirm(null)}
+            onConfirm={() => handleDelete(deleteConfirm)}
+          />
+        </Suspense>
       )}
     </main>
   );

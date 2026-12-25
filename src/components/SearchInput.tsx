@@ -1,4 +1,4 @@
-import { Search, X } from "lucide-react";
+import { Search, X } from "~/components/Icons";
 
 export function SearchInput({
   value,

@@ -78,14 +78,6 @@
            bg-coral-100 text-coral-700;
   }
 
-  .chip-selected {
-    @apply bg-coral-500 text-white;
-  }
-
-  .chip-sage {
-    @apply bg-sage-100 text-sage-700;
-  }
-
   /* Input field. */
   .input {
     @apply w-full px-4 py-3 rounded-xl border border-stone-200
@@ -128,19 +120,12 @@
   }
 }
 
-/* Print utility class. */
+/* Print styles. */
 @media print {
   .no-print {
     display: none !important;
   }
 
-  .print-only {
-    display: block !important;
-  }
-}
-
-/* Print styles. */
-@media print {
   /* Force page size and small base font. */
   @page {
     size: A4;
@@ -177,11 +162,6 @@
   }
 
   main > div:first-child p {
-    display: none !important;
-  }
-
-  /* Hide progress bar. */
-  .h-2.bg-stone-200 {
     display: none !important;
   }
 

@@ -1,5 +1,6 @@
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { useMutation } from "convex/react";
+import { Suspense, lazy, useEffect, useRef, useState } from "react";
 import {
   Check,
   ChevronDown,
@@ -11,13 +12,20 @@ import {
   Trash2,
   Upload,
   X,
-} from "lucide-react";
-import { useRef, useState } from "react";
-import { ConfirmModal, Modal } from "~/components/Modal";
+} from "~/components/Icons";
 import { useProfileId } from "~/contexts/ProfileContext";
 import { useWarmQuery } from "~/lib/convexWarmQuery";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
+
+const AddStoreModal = lazy(() =>
+  import("~/components/AddStoreModal").then((m) => ({
+    default: m.AddStoreModal,
+  }))
+);
+const ConfirmModal = lazy(() =>
+  import("~/components/Modal").then((m) => ({ default: m.ConfirmModal }))
+);
 
 // Predefined color palette for stores.
 const COLOR_PALETTE = [
@@ -48,11 +56,6 @@ function StoresPage() {
   const generateUploadUrl = useMutation(api.stores.generateUploadUrl);
 
   const [showAddForm, setShowAddForm] = useState(false);
-  const [newStoreName, setNewStoreName] = useState("");
-  const [newStoreColor, setNewStoreColor] = useState<string | undefined>(undefined);
-  const [newStoreImageId, setNewStoreImageId] = useState<Id<"_storage"> | undefined>(undefined);
-  const [newStoreImagePreview, setNewStoreImagePreview] = useState<string | null>(null);
-  const [isUploadingNew, setIsUploadingNew] = useState(false);
 
   const [editingStore, setEditingStore] = useState<{
     id: Id<"stores">;
@@ -66,8 +69,13 @@ function StoresPage() {
 
   const [deleteConfirm, setDeleteConfirm] = useState<Id<"stores"> | null>(null);
 
-  const newImageInputRef = useRef<HTMLInputElement>(null);
   const editImageInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    return () => {
+      if (editImagePreview) URL.revokeObjectURL(editImagePreview);
+    };
+  }, [editImagePreview]);
 
   if (!stores) {
     return (
@@ -82,101 +90,35 @@ function StoresPage() {
     );
   }
 
-  // Resize image to max dimensions while maintaining aspect ratio.
-  const resizeImage = (file: File, maxSize: number): Promise<Blob> => {
-    return new Promise((resolve, reject) => {
-      const objectUrl = URL.createObjectURL(file);
-      const img = new Image();
-      img.onload = () => {
-        URL.revokeObjectURL(objectUrl);
-        const canvas = document.createElement("canvas");
-        let { width, height } = img;
-
-        // Scale down if larger than maxSize.
-        if (width > maxSize || height > maxSize) {
-          if (width > height) {
-            height = (height / width) * maxSize;
-            width = maxSize;
-          } else {
-            width = (width / height) * maxSize;
-            height = maxSize;
-          }
-        }
-
-        canvas.width = width;
-        canvas.height = height;
-
-        const ctx = canvas.getContext("2d");
-        if (!ctx) {
-          reject(new Error("Could not get canvas context"));
-          return;
-        }
-
-        // Fill with white background for transparency.
-        ctx.fillStyle = "#ffffff";
-        ctx.fillRect(0, 0, width, height);
-        ctx.drawImage(img, 0, 0, width, height);
-
-        canvas.toBlob(
-          (blob) => {
-            if (blob) resolve(blob);
-            else reject(new Error("Could not create blob"));
-          },
-          "image/jpeg",
-          0.9
-        );
-      };
-      img.onerror = (err) => {
-        URL.revokeObjectURL(objectUrl);
-        reject(err);
-      };
-      img.src = objectUrl;
-    });
-  };
-
-  const handleImageUpload = async (
-    file: File,
-    setImageId: (id: Id<"_storage">) => void,
-    setPreview: (url: string) => void,
-    setUploading: (loading: boolean) => void
-  ) => {
-    setUploading(true);
+  const handleEditImageUpload = async (file: File) => {
+    setIsUploadingEdit(true);
     try {
-      // Resize image to max 256px.
-      const resizedBlob = await resizeImage(file, 256);
-
-      // Create preview from resized image.
-      const reader = new FileReader();
-      reader.onload = (e) => setPreview(e.target?.result as string);
-      reader.readAsDataURL(resizedBlob);
-
-      // Upload resized image to Convex.
-      const uploadUrl = await generateUploadUrl();
-      const response = await fetch(uploadUrl, {
-        method: "POST",
-        headers: { "Content-Type": "image/jpeg" },
-        body: resizedBlob,
-      });
-      const { storageId } = await response.json();
-      setImageId(storageId);
+      const { uploadResizedStoreImage } = await import("~/lib/imageResize");
+      const result = await uploadResizedStoreImage(file, () =>
+        generateUploadUrl()
+      );
+      setEditingStore((prev) =>
+        prev
+          ? { ...prev, imageId: result.storageId as Id<"_storage"> }
+          : null
+      );
+      setEditImagePreview(result.previewUrl);
     } finally {
-      setUploading(false);
+      setIsUploadingEdit(false);
     }
   };
 
-  const handleAddStore = async () => {
-    if (!newStoreName.trim()) return;
+  const handleAddStore = async (data: {
+    name: string;
+    color?: string;
+    imageId?: Id<"_storage">;
+  }) => {
     await createStore({
       profileId,
-      name: newStoreName.trim(),
-      color: newStoreColor,
-      imageId: newStoreImageId,
+      name: data.name,
+      color: data.color,
+      imageId: data.imageId,
     });
-    setNewStoreName("");
-    setNewStoreColor(undefined);
-    setNewStoreImageId(undefined);
-    setNewStoreImagePreview(null);
-    setShowAddForm(false);
   };
 
   const handleUpdateStore = async () => {
@@ -216,7 +158,7 @@ function StoresPage() {
     await reorderStores({ orderedIds: newOrder.map((s) => s._id) });
   };
 
-  const startEditing = (store: typeof stores[0]) => {
+  const startEditing = (store: (typeof stores)[0]) => {
     setEditingStore({
       id: store._id,
       name: store.name,
@@ -225,14 +167,6 @@ function StoresPage() {
       imageUrl: store.imageUrl,
     });
     setEditImagePreview(null);
-  };
-
-  const closeAddForm = () => {
-    setShowAddForm(false);
-    setNewStoreName("");
-    setNewStoreColor(undefined);
-    setNewStoreImageId(undefined);
-    setNewStoreImagePreview(null);
   };
 
   return (
@@ -256,144 +190,13 @@ function StoresPage() {
 
       {/* Add form modal. */}
       {showAddForm && (
-        <Modal onClose={closeAddForm} title="New Store" scrollable>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              handleAddStore();
-            }}
-          >
-              {/* Image upload. */}
-              <div className="mb-4">
-                <label className="block text-sm font-medium text-stone-600 mb-2">
-                  Store Image
-                </label>
-                <input
-                  ref={newImageInputRef}
-                  type="file"
-                  accept="image/*"
-                  className="hidden"
-                  onChange={(e) => {
-                    const file = e.target.files?.[0];
-                    if (file) {
-                      handleImageUpload(
-                        file,
-                        setNewStoreImageId,
-                        setNewStoreImagePreview,
-                        setIsUploadingNew
-                      );
-                    }
-                  }}
-                />
-                <div className="flex items-center gap-3">
-                  {/* Thumbnail preview. */}
-                  {newStoreImagePreview && (
-                    <div className="w-14 h-14 rounded-lg bg-white border border-stone-200 overflow-hidden flex-shrink-0">
-                      <img
-                        src={newStoreImagePreview}
-                        alt="Preview"
-                        className="w-full h-full object-contain p-1"
-                      />
-                    </div>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => newImageInputRef.current?.click()}
-                    disabled={isUploadingNew}
-                    className="flex-1 h-14 rounded-xl border-2 border-dashed border-stone-200 hover:border-coral-300 flex items-center justify-center gap-2 transition-colors"
-                  >
-                    {isUploadingNew ? (
-                      <span className="text-sm text-stone-400">Uploading...</span>
-                    ) : (
-                      <>
-                        <Upload className="w-5 h-5 text-stone-400" />
-                        <span className="text-sm text-stone-400">
-                          {newStoreImagePreview ? "Change" : "Upload"} image
-                        </span>
-                      </>
-                    )}
-                  </button>
-                  {newStoreImagePreview && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setNewStoreImageId(undefined);
-                        setNewStoreImagePreview(null);
-                      }}
-                      className="p-2 text-red-500 hover:bg-red-50 rounded-lg"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              {/* Store name. */}
-              <div className="mb-4">
-                <label className="block text-sm font-medium text-stone-600 mb-2">
-                  Store Name
-                </label>
-                <input
-                  type="text"
-                  value={newStoreName}
-                  onChange={(e) => setNewStoreName(e.target.value)}
-                  placeholder="e.g., Coles, Asian Grocer"
-                  className="input"
-                  autoFocus
-                />
-              </div>
-
-              {/* Color picker. */}
-              <div className="mb-4">
-                <label className="block text-sm font-medium text-stone-600 mb-2">
-                  Color
-                </label>
-                <div className="flex flex-wrap gap-2">
-                  {COLOR_PALETTE.map((color) => (
-                    <button
-                      key={color}
-                      type="button"
-                      onClick={() => setNewStoreColor(color)}
-                      className={`w-8 h-8 rounded-full transition-all ${
-                        newStoreColor === color
-                          ? "ring-2 ring-offset-2 ring-stone-400 scale-110"
-                          : "hover:scale-105"
-                      }`}
-                      style={{ backgroundColor: color }}
-                    />
-                  ))}
-                  <button
-                    type="button"
-                    onClick={() => setNewStoreColor(undefined)}
-                    className={`w-8 h-8 rounded-full border-2 border-dashed border-stone-300 flex items-center justify-center transition-all ${
-                      !newStoreColor
-                        ? "ring-2 ring-offset-2 ring-stone-400 scale-110"
-                        : "hover:scale-105"
-                    }`}
-                  >
-                    <X className="w-4 h-4 text-stone-400" />
-                  </button>
-                </div>
-              </div>
-
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={closeAddForm}
-                  className="flex-1 btn-secondary"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={!newStoreName.trim() || isUploadingNew}
-                  className="flex-1 btn-primary"
-                >
-                  Add Store
-                </button>
-              </div>
-            </form>
-        </Modal>
+        <Suspense fallback={null}>
+          <AddStoreModal
+            onClose={() => setShowAddForm(false)}
+            onSubmit={handleAddStore}
+            generateUploadUrl={() => generateUploadUrl()}
+          />
+        </Suspense>
       )}
 
       {/* Store list. */}
@@ -425,12 +228,7 @@ function StoresPage() {
                         onChange={(e) => {
                           const file = e.target.files?.[0];
                           if (file) {
-                            handleImageUpload(
-                              file,
-                              (id) => setEditingStore({ ...editingStore, imageId: id }),
-                              setEditImagePreview,
-                              setIsUploadingEdit
-                            );
+                            handleEditImageUpload(file);
                           }
                         }}
                       />
@@ -649,13 +447,15 @@ function StoresPage() {
 
       {/* Delete confirmation. */}
       {deleteConfirm && (
-        <ConfirmModal
-          title="Delete Store?"
-          message="Ingredients assigned to this store will become unassigned."
-          confirmLabel="Delete"
-          onClose={() => setDeleteConfirm(null)}
-          onConfirm={() => handleDeleteStore(deleteConfirm)}
-        />
+        <Suspense fallback={null}>
+          <ConfirmModal
+            title="Delete Store?"
+            message="Ingredients assigned to this store will become unassigned."
+            confirmLabel="Delete"
+            onClose={() => setDeleteConfirm(null)}
+            onConfirm={() => handleDeleteStore(deleteConfirm)}
+          />
+        </Suspense>
       )}
     </main>
   );
