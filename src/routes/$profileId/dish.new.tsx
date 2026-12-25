@@ -1,6 +1,6 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useMutation } from "convex/react";
-import { Suspense, lazy, useState } from "react";
+import { Suspense, lazy, useCallback, useMemo, useState } from "react";
 import { ArrowLeft, Package, Plus } from "~/components/Icons";
 import { IngredientCard } from "~/components/IngredientCard";
 import { SearchInput } from "~/components/SearchInput";
@@ -33,30 +33,99 @@ function NewDishPage() {
   const [name, setName] = useState("");
   const [items, setItems] = useState<
     Map<Id<"ingredients">, { name: string; quantity: number }>
-  >(new Map());
+  >(() => new Map());
   const [searchQuery, setSearchQuery] = useState("");
   const [showAddModal, setShowAddModal] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
 
-  const handleCreateIngredient = async ({
-    name: ingredientName,
-    storeId,
-  }: {
-    name: string;
-    storeId?: Id<"stores">;
-  }) => {
-    const newId = await createIngredient({
-      profileId,
+  const handleCreateIngredient = useCallback(
+    async ({
       name: ingredientName,
       storeId,
-    });
-    // Auto-select the new ingredient.
-    setItems((prev) => {
-      const next = new Map(prev);
-      next.set(newId, { name: ingredientName, quantity: 1 });
-      return next;
-    });
-  };
+    }: {
+      name: string;
+      storeId?: Id<"stores">;
+    }) => {
+      const newId = await createIngredient({
+        profileId,
+        name: ingredientName,
+        storeId,
+      });
+      // Auto-select the new ingredient.
+      setItems((prev) => {
+        const next = new Map(prev);
+        next.set(newId, { name: ingredientName, quantity: 1 });
+        return next;
+      });
+    },
+    [profileId, createIngredient]
+  );
+
+  const handleTapIngredient = useCallback(
+    (ingredientId: Id<"ingredients">, ingredientName: string) => {
+      setItems((prev) => {
+        const existing = prev.get(ingredientId);
+        const next = new Map(prev);
+        next.set(ingredientId, {
+          name: ingredientName,
+          quantity: existing ? existing.quantity + 1 : 1,
+        });
+        return next;
+      });
+    },
+    []
+  );
+
+  const handleDecrementIngredient = useCallback(
+    (ingredientId: Id<"ingredients">) => {
+      setItems((prev) => {
+        const existing = prev.get(ingredientId);
+        if (!existing) return prev;
+        const next = new Map(prev);
+        if (existing.quantity <= 1) {
+          next.delete(ingredientId);
+        } else {
+          next.set(ingredientId, {
+            ...existing,
+            quantity: existing.quantity - 1,
+          });
+        }
+        return next;
+      });
+    },
+    []
+  );
+
+  const sortedIngredients = useMemo(() => {
+    if (!allIngredients) return [];
+    return [...allIngredients].sort((a, b) => a.name.localeCompare(b.name));
+  }, [allIngredients]);
+
+  const filteredIngredients = useMemo(() => {
+    if (!searchQuery) return sortedIngredients;
+    const lower = searchQuery.toLowerCase();
+    return sortedIngredients.filter((ing) =>
+      ing.name.toLowerCase().includes(lower)
+    );
+  }, [sortedIngredients, searchQuery]);
+
+  const totalItems = useMemo(() => {
+    let sum = 0;
+    for (const item of items.values()) {
+      sum += item.quantity;
+    }
+    return sum;
+  }, [items]);
+
+  if (!allIngredients || !stores) {
+    return (
+      <main className="p-4 pb-24">
+        <div className="flex items-center gap-3 mb-6">
+          <h1 className="text-xl font-bold text-stone-800">New Dish</h1>
+        </div>
+      </main>
+    );
+  }
 
   const handleSave = async () => {
     if (!name.trim() || items.size === 0 || isSaving) return;
@@ -80,54 +149,6 @@ function NewDishPage() {
       setIsSaving(false);
     }
   };
-
-  const handleTapIngredient = (
-    ingredientId: Id<"ingredients">,
-    ingredientName: string
-  ) => {
-    setItems((prev) => {
-      const existing = prev.get(ingredientId);
-      const next = new Map(prev);
-      next.set(ingredientId, {
-        name: ingredientName,
-        quantity: existing ? existing.quantity + 1 : 1,
-      });
-      return next;
-    });
-  };
-
-  const handleDecrementIngredient = (ingredientId: Id<"ingredients">) => {
-    setItems((prev) => {
-      const existing = prev.get(ingredientId);
-      if (!existing) return prev;
-      const next = new Map(prev);
-      if (existing.quantity <= 1) {
-        next.delete(ingredientId);
-      } else {
-        next.set(ingredientId, { ...existing, quantity: existing.quantity - 1 });
-      }
-      return next;
-    });
-  };
-
-  if (!allIngredients || !stores) {
-    return (
-      <main className="p-4 pb-24">
-        <div className="flex items-center gap-3 mb-6">
-          <h1 className="text-xl font-bold text-stone-800">New Dish</h1>
-        </div>
-      </main>
-    );
-  }
-
-  const filteredIngredients = allIngredients
-    .filter((ing) => ing.name.toLowerCase().includes(searchQuery.toLowerCase()))
-    .sort((a, b) => a.name.localeCompare(b.name));
-
-  const totalItems = Array.from(items.values()).reduce(
-    (sum, item) => sum + item.quantity,
-    0
-  );
 
   return (
     <main className="p-4 pb-24">
@@ -192,20 +213,16 @@ function NewDishPage() {
           </div>
         ) : (
           <div className="grid grid-cols-3 gap-0.5">
-            {filteredIngredients.map((ingredient) => {
-              const selected = items.get(ingredient._id);
-              return (
-                <IngredientCard
-                  key={ingredient._id}
-                  name={ingredient.name}
-                  quantity={selected?.quantity || 0}
-                  onIncrement={() =>
-                    handleTapIngredient(ingredient._id, ingredient.name)
-                  }
-                  onDecrement={() => handleDecrementIngredient(ingredient._id)}
-                />
-              );
-            })}
+            {filteredIngredients.map((ingredient) => (
+              <IngredientCard
+                key={ingredient._id}
+                id={ingredient._id}
+                name={ingredient.name}
+                quantity={items.get(ingredient._id)?.quantity || 0}
+                onIncrement={handleTapIngredient}
+                onDecrement={handleDecrementIngredient}
+              />
+            ))}
           </div>
         )}
       </div>

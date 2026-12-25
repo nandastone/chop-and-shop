@@ -4,7 +4,7 @@ import {
   createFileRoute,
   useRouterState,
 } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { memo, useEffect, useState } from "react";
 import {
   Package,
   ShoppingCart,
@@ -12,6 +12,13 @@ import {
   UtensilsCrossed,
 } from "~/components/Icons";
 import { ProfileProvider } from "~/contexts/ProfileContext";
+
+const NAV_ITEMS = [
+  { to: "/$profileId", icon: ShoppingCart, label: "List" },
+  { to: "/$profileId/dishes", icon: UtensilsCrossed, label: "Dishes" },
+  { to: "/$profileId/ingredients", icon: Package, label: "Ingredients" },
+  { to: "/$profileId/stores", icon: Store, label: "Stores" },
+] as const;
 
 // Detect when the virtual keyboard is open by comparing visual viewport to window height.
 function useIsKeyboardOpen() {
@@ -48,22 +55,19 @@ function ProfileLayout() {
   );
 }
 
-function BottomNav({ profileId }: { profileId: string }) {
+const BottomNav = memo(function BottomNavComponent({
+  profileId,
+}: {
+  profileId: string;
+}) {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const keyboardOpen = useIsKeyboardOpen();
-
-  const navItems = [
-    { to: "/$profileId", icon: ShoppingCart, label: "List" },
-    { to: "/$profileId/dishes", icon: UtensilsCrossed, label: "Dishes" },
-    { to: "/$profileId/ingredients", icon: Package, label: "Ingredients" },
-    { to: "/$profileId/stores", icon: Store, label: "Stores" },
-  ];
 
   if (keyboardOpen) return null;
 
   return (
     <nav className="bottom-nav">
-      {navItems.map((item) => {
+      {NAV_ITEMS.map((item) => {
         const itemPath = item.to.replace("$profileId", profileId);
         const isActive =
           item.to === "/$profileId"
@@ -83,4 +87,4 @@ function BottomNav({ profileId }: { profileId: string }) {
       })}
     </nav>
   );
-}
+});

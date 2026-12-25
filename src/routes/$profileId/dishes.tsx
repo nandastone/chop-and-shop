@@ -1,6 +1,6 @@
 import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useMutation } from "convex/react";
-import { useState } from "react";
+import { memo, useCallback, useMemo, useState } from "react";
 import { ChefHat, Minus, Pencil, Plus } from "~/components/Icons";
 import { SearchInput } from "~/components/SearchInput";
 import { useProfileId } from "~/contexts/ProfileContext";
@@ -14,9 +14,54 @@ export const Route = createFileRoute("/$profileId/dishes")({
 
 function DishesPage() {
   const profileId = useProfileId();
+  const navigate = useNavigate();
   const dishes = useWarmQuery(api.dishes.listWithIngredients, { profileId });
   const shoppingList = useWarmQuery(api.shoppingList.get, { profileId });
+  const addDish = useMutation(api.shoppingList.addDish);
+  const setDishCount = useMutation(api.shoppingList.setDishCount);
   const [search, setSearch] = useState("");
+
+  const handleAddDish = useCallback(
+    (dishId: Id<"dishes">) => {
+      addDish({ profileId, dishId });
+    },
+    [profileId, addDish]
+  );
+
+  const handleSetDishCount = useCallback(
+    (dishId: Id<"dishes">, count: number) => {
+      setDishCount({ profileId, dishId, count });
+    },
+    [profileId, setDishCount]
+  );
+
+  const handleEditDish = useCallback(
+    (dishId: Id<"dishes">) => {
+      navigate({
+        to: "/$profileId/dish/$id",
+        params: { profileId, id: dishId },
+      });
+    },
+    [navigate, profileId]
+  );
+
+  // Build a map of dish ID -> count in shopping list.
+  const selectedDishes = shoppingList?.selectedDishes;
+  const dishCounts = useMemo(() => {
+    if (!selectedDishes) return new Map<Id<"dishes">, number>();
+    return new Map<Id<"dishes">, number>(
+      selectedDishes.map(
+        (d: { dishId: Id<"dishes">; count: number }) => [d.dishId, d.count]
+      )
+    );
+  }, [selectedDishes]);
+
+  const filteredDishes = useMemo(() => {
+    if (!dishes) return [];
+    if (!search) return dishes;
+    const lower = search.toLowerCase();
+    return dishes.filter((dish) => dish.name.toLowerCase().includes(lower));
+  }, [dishes, search]);
 
   if (!dishes || !shoppingList) {
     return (
@@ -30,17 +75,6 @@ function DishesPage() {
       </main>
     );
   }
-
-  // Build a map of dish ID -> count in shopping list.
-  const dishCounts = new Map<Id<"dishes">, number>(
-    shoppingList.selectedDishes.map((d: { dishId: Id<"dishes">; count: number }) => [d.dishId, d.count])
-  );
-
-  const filteredDishes = search
-    ? dishes.filter((dish) =>
-        dish.name.toLowerCase().includes(search.toLowerCase())
-      )
-    : dishes;
 
   return (
     <main className="p-4">
@@ -74,7 +108,14 @@ function DishesPage() {
       ) : (
         <div className="space-y-3">
           {filteredDishes.map((dish) => (
-            <DishCard key={dish._id} dish={dish} listCount={dishCounts.get(dish._id) || 0} profileId={profileId} />
+            <DishCard
+              key={dish._id}
+              dish={dish}
+              listCount={dishCounts.get(dish._id) || 0}
+              onAdd={handleAddDish}
+              onSetCount={handleSetDishCount}
+              onEdit={handleEditDish}
+            />
           ))}
         </div>
       )}
@@ -82,37 +123,36 @@ function DishesPage() {
   );
 }
 
-function DishCard({
+const VISIBLE_INGREDIENT_LIMIT = 6;
+
+const DishCard = memo(function DishCardComponent({
   dish,
   listCount,
-  profileId,
+  onAdd,
+  onSetCount,
+  onEdit,
 }: {
   dish: {
-    _id: string;
+    _id: Id<"dishes">;
     name: string;
     items: Array<{
-      ingredientId: string;
+      ingredientId: Id<"ingredients">;
       quantity: number;
       ingredientName?: string;
     }>;
   };
   listCount: number;
-  profileId: string;
+  onAdd: (dishId: Id<"dishes">) => void;
+  onSetCount: (dishId: Id<"dishes">, count: number) => void;
+  onEdit: (dishId: Id<"dishes">) => void;
 }) {
-  const navigate = useNavigate();
-  const addDish = useMutation(api.shoppingList.addDish);
-  const setDishCount = useMutation(api.shoppingList.setDishCount);
-
   const isInList = listCount > 0;
   const [expanded, setExpanded] = useState(false);
-  const visibleLimit = 6;
 
-  const handleCardClick = () => {
-    addDish({ profileId, dishId: dish._id as Id<"dishes"> });
-  };
-
-  const visibleItems = expanded ? dish.items : dish.items.slice(0, visibleLimit);
-  const hiddenCount = dish.items.length - visibleLimit;
+  const visibleItems = expanded
+    ? dish.items
+    : dish.items.slice(0, VISIBLE_INGREDIENT_LIMIT);
+  const hiddenCount = dish.items.length - VISIBLE_INGREDIENT_LIMIT;
 
   return (
     <div
@@ -123,7 +163,7 @@ function DishCard({
         type="button"
         onClick={(e) => {
           e.stopPropagation();
-          navigate({ to: "/$profileId/dish/$id", params: { profileId, id: dish._id } });
+          onEdit(dish._id);
         }}
         className="absolute -top-2 -left-2 w-6 h-6 bg-stone-400 text-white rounded-full flex items-center justify-center shadow hover:bg-stone-600 z-10"
       >
@@ -134,7 +174,7 @@ function DishCard({
         {/* Clickable card content. */}
         <button
           type="button"
-          onClick={handleCardClick}
+          onClick={() => onAdd(dish._id)}
           className="flex-1 text-left"
         >
           <h3 className="font-semibold text-stone-800 mb-1">{dish.name}</h3>
@@ -149,13 +189,7 @@ function DishCard({
             <>
               <button
                 type="button"
-                onClick={() =>
-                  setDishCount({
-                    profileId,
-                    dishId: dish._id as Id<"dishes">,
-                    count: listCount - 1,
-                  })
-                }
+                onClick={() => onSetCount(dish._id, listCount - 1)}
                 className="w-7 h-7 rounded-full bg-coral-500 text-white flex items-center justify-center hover:bg-coral-600"
               >
                 <Minus className="w-3.5 h-3.5" />
@@ -165,9 +199,7 @@ function DishCard({
               </span>
               <button
                 type="button"
-                onClick={() =>
-                  addDish({ profileId, dishId: dish._id as Id<"dishes"> })
-                }
+                onClick={() => onAdd(dish._id)}
                 className="w-7 h-7 rounded-full bg-coral-500 text-white flex items-center justify-center hover:bg-coral-600"
               >
                 <Plus className="w-3.5 h-3.5" />
@@ -176,7 +208,7 @@ function DishCard({
           ) : (
             <button
               type="button"
-              onClick={handleCardClick}
+              onClick={() => onAdd(dish._id)}
               className="w-7 h-7 rounded-full bg-coral-500 text-white flex items-center justify-center hover:bg-coral-600"
             >
               <Plus className="w-3.5 h-3.5" />
@@ -188,9 +220,9 @@ function DishCard({
       {/* Ingredient chips — full width. */}
       {dish.items.length > 0 && (
         <div className="flex flex-wrap gap-1.5 mt-2">
-          {visibleItems.map((item, i) => (
+          {visibleItems.map((item) => (
             <span
-              key={i}
+              key={item.ingredientId}
               className={`text-xs px-2 py-0.5 rounded-full ${
                 isInList
                   ? "bg-coral-200 text-coral-800"
@@ -215,9 +247,15 @@ function DishCard({
       )}
     </div>
   );
-}
+});
 
-function EmptyState({ hasSearch, profileId }: { hasSearch: boolean; profileId: string }) {
+function EmptyState({
+  hasSearch,
+  profileId,
+}: {
+  hasSearch: boolean;
+  profileId: string;
+}) {
   return (
     <div className="flex flex-col items-center justify-center py-16 text-center">
       <div className="w-16 h-16 bg-coral-100 rounded-full flex items-center justify-center mb-4">
@@ -226,9 +264,7 @@ function EmptyState({ hasSearch, profileId }: { hasSearch: boolean; profileId: s
       {hasSearch ? (
         <>
           <h3 className="font-semibold text-stone-700 mb-1">No dishes found</h3>
-          <p className="text-sm text-stone-500">
-            Try a different search term
-          </p>
+          <p className="text-sm text-stone-500">Try a different search term</p>
         </>
       ) : (
         <>
@@ -236,7 +272,11 @@ function EmptyState({ hasSearch, profileId }: { hasSearch: boolean; profileId: s
           <p className="text-sm text-stone-500 mb-4">
             Add your first dish to get started
           </p>
-          <Link to="/$profileId/dish/new" params={{ profileId }} className="btn-primary">
+          <Link
+            to="/$profileId/dish/new"
+            params={{ profileId }}
+            className="btn-primary"
+          >
             Add your first dish
           </Link>
         </>
