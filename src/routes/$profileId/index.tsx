@@ -29,8 +29,10 @@ function ShoppingListPage() {
   );
 
   const removeDish = useMutation(api.shoppingList.removeDish);
+  const addDish = useMutation(api.shoppingList.addDish);
   const setDishCount = useMutation(api.shoppingList.setDishCount);
-  const toggleItem = useMutation(api.shoppingList.toggleItem);
+  const checkItem = useMutation(api.shoppingList.checkItem);
+  const uncheckItem = useMutation(api.shoppingList.uncheckItem);
   const excludeIngredient = useMutation(api.shoppingList.excludeIngredient);
   const includeIngredient = useMutation(api.shoppingList.includeIngredient);
   const removeManualIngredient = useMutation(api.shoppingList.removeManualIngredient);
@@ -48,14 +50,14 @@ function ShoppingListPage() {
 
   const handleAddMiscItem = async () => {
     if (!miscItemName.trim()) return;
+    setMiscItemName("");
+    setMiscItemStore("");
+    setShowMiscInput(false);
     await addMiscItem({
       profileId,
       name: miscItemName.trim(),
       storeId: miscItemStore ? (miscItemStore as Id<"stores">) : undefined,
     });
-    setMiscItemName("");
-    setMiscItemStore("");
-    setShowMiscInput(false);
   };
 
 
@@ -149,9 +151,7 @@ function ShoppingListPage() {
                         {count}
                       </span>
                       <button
-                        onClick={() =>
-                          setDishCount({ profileId, dishId: dish._id, count: count + 1 })
-                        }
+                        onClick={() => addDish({ profileId, dishId: dish._id })}
                         className="p-2 rounded-full hover:bg-white"
                       >
                         <Plus className="w-4 h-4" />
@@ -277,7 +277,9 @@ function ShoppingListPage() {
                           key={item.ingredientId}
                           item={item}
                           onToggle={() =>
-                            toggleItem({ profileId, ingredientId: item.ingredientId })
+                            item.isChecked
+                              ? uncheckItem({ profileId, ingredientId: item.ingredientId })
+                              : checkItem({ profileId, ingredientId: item.ingredientId })
                           }
                           onToggleExclude={() =>
                             item.isExcluded
