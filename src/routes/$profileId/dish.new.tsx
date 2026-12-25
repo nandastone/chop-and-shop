@@ -75,7 +75,7 @@ function NewDishPage() {
       // Auto-add the new dish to the shopping list.
       await addDishToList({ profileId, dishId });
       toast.success(`"${name.trim()}" added to list`);
-      navigate({ to: "/$profileId", params: { profileId } });
+      await navigate({ to: "/$profileId", params: { profileId } });
     } finally {
       setIsSaving(false);
     }
