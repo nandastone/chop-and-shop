@@ -36,6 +36,7 @@ function NewDishPage() {
   >(new Map());
   const [searchQuery, setSearchQuery] = useState("");
   const [showAddModal, setShowAddModal] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
 
   const handleCreateIngredient = async ({
     name: ingredientName,
@@ -58,19 +59,26 @@ function NewDishPage() {
   };
 
   const handleSave = async () => {
-    if (!name.trim() || items.size === 0) return;
-    const dishId = await createDish({
-      profileId,
-      name: name.trim(),
-      items: Array.from(items.entries()).map(([ingredientId, { quantity }]) => ({
-        ingredientId,
-        quantity,
-      })),
-    });
-    // Auto-add the new dish to the shopping list.
-    await addDishToList({ profileId, dishId });
-    toast.success(`"${name.trim()}" added to list`);
-    navigate({ to: "/$profileId", params: { profileId } });
+    if (!name.trim() || items.size === 0 || isSaving) return;
+    setIsSaving(true);
+    try {
+      const dishId = await createDish({
+        profileId,
+        name: name.trim(),
+        items: Array.from(items.entries()).map(
+          ([ingredientId, { quantity }]) => ({
+            ingredientId,
+            quantity,
+          })
+        ),
+      });
+      // Auto-add the new dish to the shopping list.
+      await addDishToList({ profileId, dishId });
+      toast.success(`"${name.trim()}" added to list`);
+      await navigate({ to: "/$profileId", params: { profileId } });
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   const handleTapIngredient = (
@@ -195,7 +203,7 @@ function NewDishPage() {
       {/* Save button. */}
       <button
         onClick={handleSave}
-        disabled={!name.trim() || items.size === 0}
+        disabled={!name.trim() || items.size === 0 || isSaving}
         className="w-full btn-primary flex items-center justify-center gap-2"
       >
         <span>Save Dish</span>
