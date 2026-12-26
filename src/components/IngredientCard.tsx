@@ -1,26 +1,48 @@
-import { Package } from "lucide-react";
+import { memo, useCallback } from "react";
+import { Package, Pencil } from "~/components/Icons";
 import { QuantityStepper } from "./QuantityStepper";
+import type { Id } from "../../convex/_generated/dataModel";
 
 // Grid-style ingredient card with tap-to-add and inline stepper.
-export function IngredientCard({
+export const IngredientCard = memo(function IngredientCardComponent({
+  id,
   name,
   quantity,
   onIncrement,
   onDecrement,
-  overlay,
+  onEdit,
 }: {
+  id: Id<"ingredients">;
   name: string;
   quantity: number;
-  onIncrement: () => void;
-  onDecrement: () => void;
-  // Optional overlay element (e.g. edit pencil button) positioned absolutely over the card.
-  overlay?: React.ReactNode;
+  onIncrement: (id: Id<"ingredients">, name: string) => void;
+  onDecrement: (id: Id<"ingredients">, quantity: number) => void;
+  onEdit?: (id: Id<"ingredients">) => void;
 }) {
   const isSelected = quantity > 0;
 
+  const handleIncrement = useCallback(() => {
+    onIncrement(id, name);
+  }, [id, name, onIncrement]);
+
+  const handleDecrement = useCallback(() => {
+    onDecrement(id, quantity);
+  }, [id, quantity, onDecrement]);
+
   return (
     <div className="relative pt-1.5 px-1.5">
-      {overlay}
+      {onEdit && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onEdit(id);
+          }}
+          className="absolute top-0.5 left-1 w-5 h-5 bg-stone-400 text-white rounded-full flex items-center justify-center shadow hover:bg-stone-600 z-10"
+        >
+          <Pencil className="w-2.5 h-2.5" />
+        </button>
+      )}
 
       <div
         className={`w-full flex flex-col items-center rounded-xl transition-all shadow-sm ${
@@ -30,7 +52,7 @@ export function IngredientCard({
         {/* Tappable card body. */}
         <button
           type="button"
-          onClick={onIncrement}
+          onClick={handleIncrement}
           className="w-full flex flex-col items-center p-2 pb-1"
         >
           <div
@@ -56,11 +78,11 @@ export function IngredientCard({
         {/* Stepper — always takes space, controls visible when selected. */}
         <QuantityStepper
           quantity={quantity}
-          onIncrement={onIncrement}
-          onDecrement={onDecrement}
+          onIncrement={handleIncrement}
+          onDecrement={handleDecrement}
           visible={isSelected}
         />
       </div>
     </div>
   );
-}
+});

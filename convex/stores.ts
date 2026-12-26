@@ -1,5 +1,6 @@
 import { v } from "convex/values";
 import { mutation, query } from "./_generated/server";
+import type { Id } from "./_generated/dataModel";
 
 // Get all stores sorted by sortOrder, with image URLs.
 export const list = query({
@@ -7,15 +8,75 @@ export const list = query({
   handler: async (ctx, args) => {
     const stores = await ctx.db
       .query("stores")
-      .withIndex("by_profile", (q) => q.eq("profileId", args.profileId))
+      .withIndex("by_profile_and_sortOrder", (q) =>
+        q.eq("profileId", args.profileId)
+      )
       .collect();
-    const storesWithImages = await Promise.all(
+    return await Promise.all(
       stores.map(async (store) => ({
         ...store,
         imageUrl: store.imageId ? await ctx.storage.getUrl(store.imageId) : null,
       }))
     );
-    return storesWithImages.sort((a, b) => a.sortOrder - b.sortOrder);
+  },
+});
+
+// Lightweight store list without storage URL lookups (for filters & dropdowns).
+export const listSummary = query({
+  args: { profileId: v.string() },
+  handler: async (ctx, args) => {
+    const stores = await ctx.db
+      .query("stores")
+      .withIndex("by_profile_and_sortOrder", (q) =>
+        q.eq("profileId", args.profileId)
+      )
+      .collect();
+    return stores.map((store) => ({
+      _id: store._id,
+      name: store.name,
+      sortOrder: store.sortOrder,
+      color: store.color,
+    }));
+  },
+});
+
+// Get stores with image URLs and server-computed ingredient counts.
+export const listWithCounts = query({
+  args: { profileId: v.string() },
+  handler: async (ctx, args) => {
+    const [stores, ingredients] = await Promise.all([
+      ctx.db
+        .query("stores")
+        .withIndex("by_profile_and_sortOrder", (q) =>
+          q.eq("profileId", args.profileId)
+        )
+        .collect(),
+      ctx.db
+        .query("ingredients")
+        .withIndex("by_profile_and_store", (q) =>
+          q.eq("profileId", args.profileId)
+        )
+        .collect(),
+    ]);
+
+    const countByStore = new Map<Id<"stores">, number>();
+    for (const ing of ingredients) {
+      if (ing.storeId) {
+        countByStore.set(ing.storeId, (countByStore.get(ing.storeId) ?? 0) + 1);
+      }
+    }
+
+    return await Promise.all(
+      stores.map(async (store) => ({
+        _id: store._id,
+        name: store.name,
+        sortOrder: store.sortOrder,
+        color: store.color,
+        imageId: store.imageId,
+        imageUrl: store.imageId ? await ctx.storage.getUrl(store.imageId) : null,
+        ingredientCount: countByStore.get(store._id) ?? 0,
+      }))
+    );
   },
 });
 
@@ -36,18 +97,18 @@ export const create = mutation({
     imageId: v.optional(v.id("_storage")),
   },
   handler: async (ctx, args) => {
-    const existing = await ctx.db
+    const lastStore = await ctx.db
       .query("stores")
-      .withIndex("by_profile", (q) => q.eq("profileId", args.profileId))
-      .collect();
-    const maxOrder = existing.reduce(
-      (max, s) => Math.max(max, s.sortOrder),
-      -1
-    );
+      .withIndex("by_profile_and_sortOrder", (q) =>
+        q.eq("profileId", args.profileId)
+      )
+      .order("desc")
+      .first();
+    const nextOrder = lastStore ? lastStore.sortOrder + 1 : 0;
     return await ctx.db.insert("stores", {
       profileId: args.profileId,
       name: args.name,
-      sortOrder: maxOrder + 1,
+      sortOrder: nextOrder,
       color: args.color,
       imageId: args.imageId,
     });
@@ -111,35 +172,45 @@ export const removeImage = mutation({
 export const remove = mutation({
   args: { id: v.id("stores"), profileId: v.string() },
   handler: async (ctx, args) => {
-    const store = await ctx.db.get("stores", args.id);
+    const [store, storeIngredients] = await Promise.all([
+      ctx.db.get("stores", args.id),
+      ctx.db
+        .query("ingredients")
+        .withIndex("by_profile_and_store", (q) =>
+          q.eq("profileId", args.profileId).eq("storeId", args.id)
+        )
+        .collect(),
+    ]);
 
-    // Delete store image if exists.
+    const ops: Array<Promise<unknown>> = storeIngredients.map((ingredient) =>
+      ctx.db.patch("ingredients", ingredient._id, { storeId: undefined })
+    );
+
     if (store?.imageId) {
-      await ctx.storage.delete(store.imageId);
+      ops.push(ctx.storage.delete(store.imageId));
     }
 
-    // Clear store from any ingredients that reference it.
-    const ingredients = await ctx.db
-      .query("ingredients")
-      .withIndex("by_profile", (q) => q.eq("profileId", args.profileId))
-      .collect();
-    for (const ingredient of ingredients) {
-      if (ingredient.storeId === args.id) {
-        await ctx.db.patch("ingredients", ingredient._id, {
-          storeId: undefined,
-        });
-      }
-    }
-    await ctx.db.delete("stores", args.id);
+    ops.push(ctx.db.delete("stores", args.id));
+    await Promise.all(ops);
   },
 });
 
-// Reorder stores (update sortOrder).
+// Reorder stores (patch only stores whose sortOrder actually changed).
 export const reorder = mutation({
   args: { orderedIds: v.array(v.id("stores")) },
   handler: async (ctx, args) => {
+    const existing = await Promise.all(
+      args.orderedIds.map((id) => ctx.db.get("stores", id))
+    );
+    const patches: Array<Promise<void>> = [];
     for (let i = 0; i < args.orderedIds.length; i++) {
-      await ctx.db.patch("stores", args.orderedIds[i], { sortOrder: i });
+      const store = existing[i];
+      if (store && store.sortOrder !== i) {
+        patches.push(ctx.db.patch("stores", args.orderedIds[i], { sortOrder: i }));
+      }
+    }
+    if (patches.length > 0) {
+      await Promise.all(patches);
     }
   },
 });

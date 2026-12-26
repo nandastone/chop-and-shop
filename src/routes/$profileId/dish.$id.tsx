@@ -1,17 +1,31 @@
-import { convexQuery } from "@convex-dev/react-query";
-import { useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useMutation } from "convex/react";
-import { ArrowLeft, Package, Plus, Trash2 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
-import { toast } from "sonner";
-import { AddIngredientModal } from "~/components/AddIngredientModal";
+import {
+  Suspense,
+  lazy,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { ArrowLeft, Package, Plus, Trash2 } from "~/components/Icons";
 import { IngredientCard } from "~/components/IngredientCard";
-import { ConfirmModal } from "~/components/Modal";
 import { SearchInput } from "~/components/SearchInput";
 import { useProfileId } from "~/contexts/ProfileContext";
+import { useWarmQuery } from "~/lib/convexWarmQuery";
+import { toast } from "~/lib/toastStore";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
+
+const AddIngredientModal = lazy(() =>
+  import("~/components/AddIngredientModal").then((m) => ({
+    default: m.AddIngredientModal,
+  }))
+);
+const ConfirmModal = lazy(() =>
+  import("~/components/Modal").then((m) => ({ default: m.ConfirmModal }))
+);
 
 export const Route = createFileRoute("/$profileId/dish/$id")({
   component: EditDishPage,
@@ -22,15 +36,9 @@ function EditDishPage() {
   const { id } = Route.useParams();
   const navigate = useNavigate();
 
-  const { data: dish } = useSuspenseQuery(
-    convexQuery(api.dishes.get, { id: id as Id<"dishes"> })
-  );
-  const { data: allIngredients } = useSuspenseQuery(
-    convexQuery(api.ingredients.list, { profileId })
-  );
-  const { data: stores } = useSuspenseQuery(
-    convexQuery(api.stores.list, { profileId })
-  );
+  const dish = useWarmQuery(api.dishes.get, { id: id as Id<"dishes"> });
+  const allIngredients = useWarmQuery(api.ingredients.list, { profileId });
+  const stores = useWarmQuery(api.stores.listSummary, { profileId });
 
   const updateDish = useMutation(api.dishes.update);
   const deleteDish = useMutation(api.dishes.remove);
@@ -39,18 +47,22 @@ function EditDishPage() {
   const [name, setName] = useState("");
   const [items, setItems] = useState<
     Map<Id<"ingredients">, { name: string; quantity: number }>
-  >(new Map());
+  >(() => new Map());
+  // Track which ingredient IDs were originally in the dish so sections stay stable while editing.
+  const [initialIngredientIds, setInitialIngredientIds] = useState<
+    ReadonlySet<Id<"ingredients">>
+  >(() => new Set());
   const [searchQuery, setSearchQuery] = useState("");
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [showAddModal, setShowAddModal] = useState(false);
 
   // Track which dish ID was initialized so live ingredient updates (like creating a new ingredient) don't wipe edits.
   const initializedDishId = useRef<Id<"dishes"> | null>(null);
-  // Track which ingredient IDs were originally in the dish so sections stay stable while editing.
-  const initialIngredientIds = useRef<Set<Id<"ingredients">> | null>(null);
 
   useEffect(() => {
-    if (!dish || initializedDishId.current === dish._id) return;
+    if (!dish || !allIngredients || initializedDishId.current === dish._id) {
+      return;
+    }
     initializedDishId.current = dish._id;
     setName(dish.name);
     const ingredientMap = new Map(allIngredients.map((i) => [i._id, i.name]));
@@ -58,38 +70,114 @@ function EditDishPage() {
       Id<"ingredients">,
       { name: string; quantity: number }
     >();
+    const initialSet = new Set<Id<"ingredients">>();
     for (const item of dish.items) {
       const ingredientName = ingredientMap.get(item.ingredientId) || "Unknown";
       nextItems.set(item.ingredientId, {
         name: ingredientName,
         quantity: item.quantity,
       });
+      initialSet.add(item.ingredientId);
     }
     setItems(nextItems);
-    initialIngredientIds.current = new Set(
-      dish.items.map((i) => i.ingredientId)
-    );
+    setInitialIngredientIds(initialSet);
   }, [dish, allIngredients]);
 
-  const handleCreateIngredient = async ({
-    name: ingredientName,
-    storeId,
-  }: {
-    name: string;
-    storeId?: Id<"stores">;
-  }) => {
-    const newId = await createIngredient({
-      profileId,
+  const handleCreateIngredient = useCallback(
+    async ({
       name: ingredientName,
       storeId,
-    });
-    // Auto-select the new ingredient.
-    setItems((prev) => {
-      const next = new Map(prev);
-      next.set(newId, { name: ingredientName, quantity: 1 });
-      return next;
-    });
-  };
+    }: {
+      name: string;
+      storeId?: Id<"stores">;
+    }) => {
+      const newId = await createIngredient({
+        profileId,
+        name: ingredientName,
+        storeId,
+      });
+      // Auto-select the new ingredient.
+      setItems((prev) => {
+        const next = new Map(prev);
+        next.set(newId, { name: ingredientName, quantity: 1 });
+        return next;
+      });
+    },
+    [profileId, createIngredient]
+  );
+
+  const handleTapIngredient = useCallback(
+    (ingredientId: Id<"ingredients">, ingredientName: string) => {
+      setItems((prev) => {
+        const existing = prev.get(ingredientId);
+        const next = new Map(prev);
+        next.set(ingredientId, {
+          name: ingredientName,
+          quantity: existing ? existing.quantity + 1 : 1,
+        });
+        return next;
+      });
+    },
+    []
+  );
+
+  const handleDecrementIngredient = useCallback(
+    (ingredientId: Id<"ingredients">) => {
+      setItems((prev) => {
+        const existing = prev.get(ingredientId);
+        if (!existing) return prev;
+        const next = new Map(prev);
+        if (existing.quantity <= 1) {
+          next.delete(ingredientId);
+        } else {
+          next.set(ingredientId, {
+            ...existing,
+            quantity: existing.quantity - 1,
+          });
+        }
+        return next;
+      });
+    },
+    []
+  );
+
+  const sortedIngredients = useMemo(() => {
+    if (!allIngredients) return [];
+    return [...allIngredients].sort((a, b) => a.name.localeCompare(b.name));
+  }, [allIngredients]);
+
+  const { dishIngredients, otherIngredients } = useMemo(() => {
+    const lower = searchQuery.toLowerCase();
+    const inDish: typeof sortedIngredients = [];
+    const others: typeof sortedIngredients = [];
+    for (const ing of sortedIngredients) {
+      if (lower && !ing.name.toLowerCase().includes(lower)) continue;
+      if (initialIngredientIds.has(ing._id)) {
+        inDish.push(ing);
+      } else {
+        others.push(ing);
+      }
+    }
+    return { dishIngredients: inDish, otherIngredients: others };
+  }, [sortedIngredients, searchQuery, initialIngredientIds]);
+
+  const totalItems = useMemo(() => {
+    let sum = 0;
+    for (const item of items.values()) {
+      sum += item.quantity;
+    }
+    return sum;
+  }, [items]);
+
+  if (dish === undefined || !allIngredients || !stores) {
+    return (
+      <main className="p-4 pb-24">
+        <div className="flex items-center gap-3 mb-6">
+          <h1 className="text-xl font-bold text-stone-800 flex-1">Edit Dish</h1>
+        </div>
+      </main>
+    );
+  }
 
   if (!dish) {
     return (
@@ -119,50 +207,8 @@ function EditDishPage() {
     navigate({ to: "/$profileId/dishes", params: { profileId } });
   };
 
-  const handleTapIngredient = (
-    ingredientId: Id<"ingredients">,
-    ingredientName: string
-  ) => {
-    setItems((prev) => {
-      const existing = prev.get(ingredientId);
-      const next = new Map(prev);
-      next.set(ingredientId, {
-        name: ingredientName,
-        quantity: existing ? existing.quantity + 1 : 1,
-      });
-      return next;
-    });
-  };
-
-  const handleDecrementIngredient = (ingredientId: Id<"ingredients">) => {
-    setItems((prev) => {
-      const existing = prev.get(ingredientId);
-      if (!existing) return prev;
-      const next = new Map(prev);
-      if (existing.quantity <= 1) {
-        next.delete(ingredientId);
-      } else {
-        next.set(ingredientId, { ...existing, quantity: existing.quantity - 1 });
-      }
-      return next;
-    });
-  };
-
-  const filteredIngredients = allIngredients
-    .filter((ing) => ing.name.toLowerCase().includes(searchQuery.toLowerCase()))
-    .sort((a, b) => a.name.localeCompare(b.name));
-
-  const dishIngredients = filteredIngredients.filter((ing) =>
-    initialIngredientIds.current?.has(ing._id)
-  );
-  const otherIngredients = filteredIngredients.filter(
-    (ing) => !initialIngredientIds.current?.has(ing._id)
-  );
-
-  const totalItems = Array.from(items.values()).reduce(
-    (sum, item) => sum + item.quantity,
-    0
-  );
+  const hasVisibleIngredients =
+    dishIngredients.length > 0 || otherIngredients.length > 0;
 
   return (
     <main className="p-4 pb-24">
@@ -215,7 +261,7 @@ function EditDishPage() {
 
       {/* Ingredient sections — split by initial dish membership for stability. */}
       <div className="mb-6">
-        {filteredIngredients.length === 0 ? (
+        {!hasVisibleIngredients ? (
           <div className="text-center py-8">
             <Package className="w-12 h-12 text-stone-300 mx-auto mb-3" />
             <p className="text-stone-500 mb-4">
@@ -238,22 +284,16 @@ function EditDishPage() {
                   In this dish
                 </h3>
                 <div className="grid grid-cols-3 gap-0.5">
-                  {dishIngredients.map((ingredient) => {
-                    const selected = items.get(ingredient._id);
-                    return (
-                      <IngredientCard
-                        key={ingredient._id}
-                        name={ingredient.name}
-                        quantity={selected?.quantity || 0}
-                        onIncrement={() =>
-                          handleTapIngredient(ingredient._id, ingredient.name)
-                        }
-                        onDecrement={() =>
-                          handleDecrementIngredient(ingredient._id)
-                        }
-                      />
-                    );
-                  })}
+                  {dishIngredients.map((ingredient) => (
+                    <IngredientCard
+                      key={ingredient._id}
+                      id={ingredient._id}
+                      name={ingredient.name}
+                      quantity={items.get(ingredient._id)?.quantity || 0}
+                      onIncrement={handleTapIngredient}
+                      onDecrement={handleDecrementIngredient}
+                    />
+                  ))}
                 </div>
               </>
             )}
@@ -266,22 +306,16 @@ function EditDishPage() {
                   Other ingredients
                 </h3>
                 <div className="grid grid-cols-3 gap-0.5">
-                  {otherIngredients.map((ingredient) => {
-                    const selected = items.get(ingredient._id);
-                    return (
-                      <IngredientCard
-                        key={ingredient._id}
-                        name={ingredient.name}
-                        quantity={selected?.quantity || 0}
-                        onIncrement={() =>
-                          handleTapIngredient(ingredient._id, ingredient.name)
-                        }
-                        onDecrement={() =>
-                          handleDecrementIngredient(ingredient._id)
-                        }
-                      />
-                    );
-                  })}
+                  {otherIngredients.map((ingredient) => (
+                    <IngredientCard
+                      key={ingredient._id}
+                      id={ingredient._id}
+                      name={ingredient.name}
+                      quantity={items.get(ingredient._id)?.quantity || 0}
+                      onIncrement={handleTapIngredient}
+                      onDecrement={handleDecrementIngredient}
+                    />
+                  ))}
                 </div>
               </>
             )}
@@ -305,24 +339,28 @@ function EditDishPage() {
 
       {/* Delete confirmation modal. */}
       {showDeleteConfirm && (
-        <ConfirmModal
-          title="Delete Dish?"
-          message={`Are you sure you want to delete "${name}"? This action cannot be undone.`}
-          confirmLabel="Delete"
-          onClose={() => setShowDeleteConfirm(false)}
-          onConfirm={handleDelete}
-        />
+        <Suspense fallback={null}>
+          <ConfirmModal
+            title="Delete Dish?"
+            message={`Are you sure you want to delete "${name}"? This action cannot be undone.`}
+            confirmLabel="Delete"
+            onClose={() => setShowDeleteConfirm(false)}
+            onConfirm={handleDelete}
+          />
+        </Suspense>
       )}
 
       {/* Add ingredient modal. */}
       {showAddModal && (
-        <AddIngredientModal
-          initialName={searchQuery}
-          ingredients={allIngredients}
-          stores={stores}
-          onClose={() => setShowAddModal(false)}
-          onSubmit={handleCreateIngredient}
-        />
+        <Suspense fallback={null}>
+          <AddIngredientModal
+            initialName={searchQuery}
+            ingredients={allIngredients}
+            stores={stores}
+            onClose={() => setShowAddModal(false)}
+            onSubmit={handleCreateIngredient}
+          />
+        </Suspense>
       )}
     </main>
   );

@@ -9,14 +9,21 @@ export default defineSchema({
     sortOrder: v.number(),
     color: v.optional(v.string()), // Hex color code for store branding.
     imageId: v.optional(v.id("_storage")), // Convex file storage ID for store image.
-  }).index("by_profile", ["profileId"]),
+  })
+    // eslint-disable-next-line @convex-dev/no-duplicate-indexes -- kept additive for zero-downtime deploy/rollback
+    .index("by_profile", ["profileId"])
+    .index("by_profile_and_sortOrder", ["profileId", "sortOrder"]),
 
   // Ingredients - global catalog with default store.
   ingredients: defineTable({
     profileId: v.string(),
     name: v.string(),
     storeId: v.optional(v.id("stores")),
-  }).index("by_profile", ["profileId"]).index("by_name", ["name"]),
+  })
+    // eslint-disable-next-line @convex-dev/no-duplicate-indexes -- kept additive for zero-downtime deploy/rollback
+    .index("by_profile", ["profileId"])
+    .index("by_name", ["name"])
+    .index("by_profile_and_store", ["profileId", "storeId"]),
 
   // Dishes - meal templates with their ingredient lists.
   dishes: defineTable({
@@ -28,7 +35,9 @@ export default defineSchema({
         quantity: v.number(),
       })
     ),
-  }).index("by_profile", ["profileId"]).index("by_name", ["name"]),
+  })
+    .index("by_profile", ["profileId"])
+    .index("by_name", ["name"]),
 
   // Shopping list - single active list at a time per profile.
   shoppingList: defineTable({

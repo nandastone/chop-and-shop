@@ -1,17 +1,36 @@
-import { convexQuery } from "@convex-dev/react-query";
-import { useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useMutation } from "convex/react";
-import { Package, Pencil, Plus, Trash2 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
-import { toast } from "sonner";
-import { AddIngredientModal } from "~/components/AddIngredientModal";
+import {
+  Suspense,
+  lazy,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { Package, Plus } from "~/components/Icons";
 import { IngredientCard } from "~/components/IngredientCard";
-import { ConfirmModal, Modal } from "~/components/Modal";
 import { SearchInput } from "~/components/SearchInput";
 import { useProfileId } from "~/contexts/ProfileContext";
+import { useWarmQuery } from "~/lib/convexWarmQuery";
+import { toast } from "~/lib/toastStore";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
+
+const AddIngredientModal = lazy(() =>
+  import("~/components/AddIngredientModal").then((m) => ({
+    default: m.AddIngredientModal,
+  }))
+);
+const EditIngredientModal = lazy(() =>
+  import("~/components/EditIngredientModal").then((m) => ({
+    default: m.EditIngredientModal,
+  }))
+);
+const ConfirmModal = lazy(() =>
+  import("~/components/Modal").then((m) => ({ default: m.ConfirmModal }))
+);
 
 export const Route = createFileRoute("/$profileId/ingredients")({
   component: IngredientsPage,
@@ -25,15 +44,9 @@ function IngredientsPage() {
   const { store: storeFilter } = Route.useSearch();
   const navigate = useNavigate();
 
-  const { data: ingredients } = useSuspenseQuery(
-    convexQuery(api.ingredients.list, { profileId })
-  );
-  const { data: stores } = useSuspenseQuery(
-    convexQuery(api.stores.list, { profileId })
-  );
-  const { data: shoppingList } = useSuspenseQuery(
-    convexQuery(api.shoppingList.get, { profileId })
-  );
+  const ingredients = useWarmQuery(api.ingredients.list, { profileId });
+  const stores = useWarmQuery(api.stores.listSummary, { profileId });
+  const shoppingList = useWarmQuery(api.shoppingList.get, { profileId });
 
   const createIngredient = useMutation(api.ingredients.create);
   const updateIngredient = useMutation(api.ingredients.update);
@@ -42,15 +55,15 @@ function IngredientsPage() {
   const setQuantity = useMutation(api.shoppingList.setManualIngredientQuantity);
 
   const [search, setSearch] = useState("");
-
-  const setStoreFilter = (store: string | undefined) => {
-    navigate({
-      to: "/$profileId/ingredients",
-      params: { profileId },
-      search: { store },
-      replace: true,
-    });
-  };
+  const [showAddModal, setShowAddModal] = useState(false);
+  const [editingIngredient, setEditingIngredient] = useState<{
+    id: Id<"ingredients">;
+    name: string;
+    storeId?: Id<"stores">;
+  } | null>(null);
+  const [deleteConfirm, setDeleteConfirm] = useState<Id<"ingredients"> | null>(
+    null
+  );
 
   const selectedChipRef = useRef<HTMLButtonElement>(null);
 
@@ -65,43 +78,65 @@ function IngredientsPage() {
     }
   }, [storeFilter]);
 
-  const [showAddModal, setShowAddModal] = useState(false);
-  const [editingIngredient, setEditingIngredient] = useState<{
-    id: Id<"ingredients">;
-    name: string;
-    storeId?: Id<"stores">;
-  } | null>(null);
-  const [deleteConfirm, setDeleteConfirm] = useState<Id<"ingredients"> | null>(
-    null
+  const setStoreFilter = useCallback(
+    (store: string | undefined) => {
+      navigate({
+        to: "/$profileId/ingredients",
+        params: { profileId },
+        search: { store },
+        replace: true,
+      });
+    },
+    [navigate, profileId]
   );
 
-  // Real-time duplicate detection for edit modal (excluding self).
-  const editDuplicate =
-    editingIngredient && editingIngredient.name.trim()
-      ? ingredients.find(
-          (i) =>
-            i._id !== editingIngredient.id &&
-            i.name.toLowerCase() === editingIngredient.name.trim().toLowerCase()
-        )
-      : null;
+  // Sort ingredients once when the list changes instead of on every search/tap.
+  const sortedIngredients = useMemo(() => {
+    if (!ingredients) return [];
+    return [...ingredients].sort((a, b) => a.name.localeCompare(b.name));
+  }, [ingredients]);
+
+  const ingredientById = useMemo(() => {
+    const map = new Map<
+      Id<"ingredients">,
+      { _id: Id<"ingredients">; name: string; storeId?: Id<"stores"> }
+    >();
+    if (!ingredients) return map;
+    for (const ing of ingredients) {
+      map.set(ing._id, ing);
+    }
+    return map;
+  }, [ingredients]);
+
+  // Count ingredients per store for filter chips.
+  const ingredientCountByStore = useMemo(() => {
+    const counts = new Map<string | null, number>();
+    if (!ingredients) return counts;
+    for (const ing of ingredients) {
+      const key = ing.storeId || null;
+      counts.set(key, (counts.get(key) || 0) + 1);
+    }
+    return counts;
+  }, [ingredients]);
 
   // Build a map of manual ingredient quantities.
-  const manualQuantities = new Map<Id<"ingredients">, number>(
-    (shoppingList.manualIngredients || []).map(
-      (i: { ingredientId: Id<"ingredients">; quantity: number }) => [
-        i.ingredientId,
-        i.quantity,
-      ]
-    )
-  );
+  const rawManualIngredients = shoppingList?.manualIngredients;
+  const manualQuantities = useMemo(() => {
+    const map = new Map<Id<"ingredients">, number>();
+    if (!rawManualIngredients) return map;
+    for (const item of rawManualIngredients) {
+      map.set(item.ingredientId, item.quantity);
+    }
+    return map;
+  }, [rawManualIngredients]);
 
-  const filteredIngredients = ingredients
-    .filter((ing) => {
-      // Filter by search.
-      if (search && !ing.name.toLowerCase().includes(search.toLowerCase())) {
+  const filteredIngredients = useMemo(() => {
+    if (!search && !storeFilter) return sortedIngredients;
+    const lowerSearch = search.toLowerCase();
+    return sortedIngredients.filter((ing) => {
+      if (lowerSearch && !ing.name.toLowerCase().includes(lowerSearch)) {
         return false;
       }
-      // Filter by store.
       if (storeFilter === "none") {
         return !ing.storeId;
       }
@@ -109,45 +144,86 @@ function IngredientsPage() {
         return false;
       }
       return true;
-    })
-    .sort((a, b) => a.name.localeCompare(b.name));
-
-  // Count ingredients per store for filter chips.
-  const ingredientCountByStore = new Map<string | null, number>();
-  for (const ing of ingredients) {
-    const key = ing.storeId || null;
-    ingredientCountByStore.set(key, (ingredientCountByStore.get(key) || 0) + 1);
-  }
-
-  const handleCreate = async ({
-    name,
-    storeId,
-  }: {
-    name: string;
-    storeId?: Id<"stores">;
-  }) => {
-    await createIngredient({ profileId, name, storeId });
-    toast.success(`Added "${name}"`);
-  };
-
-  const handleUpdate = async () => {
-    if (!editingIngredient || !editingIngredient.name.trim() || editDuplicate)
-      return;
-
-    await updateIngredient({
-      profileId,
-      id: editingIngredient.id,
-      name: editingIngredient.name.trim(),
-      storeId: editingIngredient.storeId,
     });
-    toast.success("Ingredient updated");
-    setEditingIngredient(null);
-  };
+  }, [sortedIngredients, search, storeFilter]);
 
-  const handleDelete = async (id: Id<"ingredients">) => {
-    await deleteIngredient({ profileId, id });
-    setDeleteConfirm(null);
-  };
+  const handleIncrement = useCallback(
+    (ingredientId: Id<"ingredients">) => {
+      addToList({ profileId, ingredientId });
+    },
+    [profileId, addToList]
+  );
+
+  const handleDecrement = useCallback(
+    (ingredientId: Id<"ingredients">, currentQuantity: number) => {
+      setQuantity({
+        profileId,
+        ingredientId,
+        quantity: currentQuantity - 1,
+      });
+    },
+    [profileId, setQuantity]
+  );
+
+  const handleEdit = useCallback(
+    (ingredientId: Id<"ingredients">) => {
+      const ingredient = ingredientById.get(ingredientId);
+      if (!ingredient) return;
+      setEditingIngredient({
+        id: ingredient._id,
+        name: ingredient.name,
+        storeId: ingredient.storeId,
+      });
+    },
+    [ingredientById]
+  );
+
+  const handleCreate = useCallback(
+    async ({ name, storeId }: { name: string; storeId?: Id<"stores"> }) => {
+      await createIngredient({ profileId, name, storeId });
+      toast.success(`Added "${name}"`);
+    },
+    [profileId, createIngredient]
+  );
+
+  const handleUpdate = useCallback(
+    async ({
+      id,
+      name,
+      storeId,
+    }: {
+      id: Id<"ingredients">;
+      name: string;
+      storeId?: Id<"stores">;
+    }) => {
+      await updateIngredient({
+        profileId,
+        id,
+        name,
+        storeId,
+      });
+      toast.success("Ingredient updated");
+    },
+    [profileId, updateIngredient]
+  );
+
+  const handleDelete = useCallback(
+    async (id: Id<"ingredients">) => {
+      await deleteIngredient({ profileId, id });
+      setDeleteConfirm(null);
+    },
+    [profileId, deleteIngredient]
+  );
+
+  if (!ingredients || !stores || !shoppingList) {
+    return (
+      <main className="p-4 pb-24">
+        <div className="flex items-center justify-between mb-4">
+          <h1 className="text-2xl font-bold text-stone-800">Ingredients</h1>
+        </div>
+      </main>
+    );
+  }
 
   return (
     <main className="p-4 pb-24">
@@ -199,9 +275,7 @@ function IngredientsPage() {
               ref={isSelected ? selectedChipRef : undefined}
               onClick={() => setStoreFilter(store._id)}
               className={`flex-shrink-0 px-3 py-1.5 rounded-full text-sm font-medium transition-colors flex items-center gap-1.5 ${
-                isSelected
-                  ? "text-white"
-                  : "text-stone-600 hover:opacity-80"
+                isSelected ? "text-white" : "text-stone-600 hover:opacity-80"
               }`}
               style={{
                 backgroundColor: isSelected
@@ -239,150 +313,61 @@ function IngredientsPage() {
 
       {/* Ingredient grid. */}
       {filteredIngredients.length === 0 ? (
-        <EmptyState
-          searchQuery={search}
-          onAdd={() => setShowAddModal(true)}
-        />
+        <EmptyState searchQuery={search} onAdd={() => setShowAddModal(true)} />
       ) : (
         <div className="grid grid-cols-3 gap-0.5">
-          {filteredIngredients.map((ingredient) => {
-            const inListQuantity = manualQuantities.get(ingredient._id) || 0;
-            return (
-              <IngredientCard
-                key={ingredient._id}
-                name={ingredient.name}
-                quantity={inListQuantity}
-                onIncrement={() =>
-                  addToList({ profileId, ingredientId: ingredient._id })
-                }
-                onDecrement={() =>
-                  setQuantity({
-                    profileId,
-                    ingredientId: ingredient._id,
-                    quantity: inListQuantity - 1,
-                  })
-                }
-                overlay={
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setEditingIngredient({
-                        id: ingredient._id,
-                        name: ingredient.name,
-                        storeId: ingredient.storeId,
-                      });
-                    }}
-                    className="absolute top-0.5 left-1 w-5 h-5 bg-stone-400 text-white rounded-full flex items-center justify-center shadow hover:bg-stone-600 z-10"
-                  >
-                    <Pencil className="w-2.5 h-2.5" />
-                  </button>
-                }
-              />
-            );
-          })}
+          {filteredIngredients.map((ingredient) => (
+            <IngredientCard
+              key={ingredient._id}
+              id={ingredient._id}
+              name={ingredient.name}
+              quantity={manualQuantities.get(ingredient._id) || 0}
+              onIncrement={handleIncrement}
+              onDecrement={handleDecrement}
+              onEdit={handleEdit}
+            />
+          ))}
         </div>
       )}
 
       {/* Add modal. */}
       {showAddModal && (
-        <AddIngredientModal
-          initialName={search}
-          ingredients={ingredients}
-          stores={stores}
-          onClose={() => setShowAddModal(false)}
-          onSubmit={handleCreate}
-        />
+        <Suspense fallback={null}>
+          <AddIngredientModal
+            initialName={search}
+            ingredients={ingredients}
+            stores={stores}
+            onClose={() => setShowAddModal(false)}
+            onSubmit={handleCreate}
+          />
+        </Suspense>
       )}
 
       {/* Edit modal. */}
       {editingIngredient && (
-        <Modal
-          onClose={() => setEditingIngredient(null)}
-          title="Edit Ingredient"
-        >
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              handleUpdate();
-            }}
-          >
-            <input
-              type="text"
-              value={editingIngredient.name}
-              onChange={(e) =>
-                setEditingIngredient({
-                  ...editingIngredient,
-                  name: e.target.value,
-                })
-              }
-              placeholder="Ingredient name"
-              className={`input mb-3 ${editDuplicate ? "border-red-500" : ""}`}
-              autoFocus
-            />
-            {editDuplicate && (
-              <p className="text-red-500 text-sm mb-3 -mt-2">
-                "{editDuplicate.name}" already exists silly billy
-              </p>
-            )}
-            <select
-              value={editingIngredient.storeId || ""}
-              onChange={(e) =>
-                setEditingIngredient({
-                  ...editingIngredient,
-                  storeId: e.target.value
-                    ? (e.target.value as Id<"stores">)
-                    : undefined,
-                })
-              }
-              className="input mb-4"
-            >
-              <option value="">No store</option>
-              {stores.map((store) => (
-                <option key={store._id} value={store._id}>
-                  {store.name}
-                </option>
-              ))}
-            </select>
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setDeleteConfirm(editingIngredient.id);
-                  setEditingIngredient(null);
-                }}
-                className="p-2.5 rounded-xl text-red-500 hover:bg-red-50"
-              >
-                <Trash2 className="w-5 h-5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setEditingIngredient(null)}
-                className="flex-1 btn-secondary"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={!editingIngredient.name.trim() || !!editDuplicate}
-                className="flex-1 btn-primary"
-              >
-                Save
-              </button>
-            </div>
-          </form>
-        </Modal>
+        <Suspense fallback={null}>
+          <EditIngredientModal
+            ingredient={editingIngredient}
+            ingredients={ingredients}
+            stores={stores}
+            onClose={() => setEditingIngredient(null)}
+            onSave={handleUpdate}
+            onRequestDelete={(id) => setDeleteConfirm(id)}
+          />
+        </Suspense>
       )}
 
       {/* Delete confirmation. */}
       {deleteConfirm && (
-        <ConfirmModal
-          title="Delete Ingredient?"
-          message="This will remove the ingredient from all dishes that use it."
-          confirmLabel="Delete"
-          onClose={() => setDeleteConfirm(null)}
-          onConfirm={() => handleDelete(deleteConfirm)}
-        />
+        <Suspense fallback={null}>
+          <ConfirmModal
+            title="Delete Ingredient?"
+            message="This will remove the ingredient from all dishes that use it."
+            confirmLabel="Delete"
+            onClose={() => setDeleteConfirm(null)}
+            onConfirm={() => handleDelete(deleteConfirm)}
+          />
+        </Suspense>
       )}
     </main>
   );

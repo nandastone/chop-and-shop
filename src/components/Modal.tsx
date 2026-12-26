@@ -1,5 +1,5 @@
-import { X } from "lucide-react";
 import { useEffect } from "react";
+import { X } from "~/components/Icons";
 import type { ReactNode } from "react";
 
 export function Modal({

@@ -1,6 +1,7 @@
-import { Search, X } from "lucide-react";
+import { memo } from "react";
+import { Search, X } from "~/components/Icons";
 
-export function SearchInput({
+export const SearchInput = memo(function SearchInputComponent({
   value,
   onChange,
   placeholder,
@@ -33,4 +34,4 @@ export function SearchInput({
       )}
     </div>
   );
-}
+});

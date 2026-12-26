@@ -1,7 +1,8 @@
-import { Minus, Plus } from "lucide-react";
+import { memo } from "react";
+import { Minus, Plus } from "~/components/Icons";
 
 // Inline quantity stepper with - [qty] + controls.
-export function QuantityStepper({
+export const QuantityStepper = memo(function QuantityStepperComponent({
   quantity,
   onIncrement,
   onDecrement,
@@ -35,4 +36,4 @@ export function QuantityStepper({
       </button>
     </div>
   );
-}
+});
